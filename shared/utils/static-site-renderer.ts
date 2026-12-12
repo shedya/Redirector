@@ -1,4 +1,4 @@
-import { sanitizeCardCustomCss, type CardConfig, type CardThemePreset, type SocialPlatform } from '../schemas/card'
+import { sanitizeCardCustomCss, type CardConfig, type SocialPlatform } from '../schemas/card'
 import { validateRedirectTarget } from '../schemas/common'
 import type { DomainAnalytics, DomainConfigRecord, PublicDomainConfig } from '../schemas/domain'
 import type { RedirectRule } from '../schemas/route'
@@ -11,6 +11,7 @@ import {
   CARD_MAX_WIDTH_PX,
   CARD_RADIUS_PX,
   CARD_SHADOW_CSS,
+  CARD_THEME_PALETTES,
   SOCIAL_PLATFORM_META,
   buildCardPatternCss,
   formatCssUrlValue,
@@ -41,213 +42,6 @@ export interface DirectUploadSiteBundle {
   enabledCardsCount: number
   warnings: string[]
   errors: RedirectConflictError[]
-}
-
-interface ThemePalette {
-  isDark: boolean
-  pageBg: string
-  pageText: string
-  cardBg: string
-  cardBorder: string
-  cardShadow: string
-  titleColor: string
-  subtitleColor: string
-  bioColor: string
-  linkBg: string
-  linkHoverBg: string
-  linkText: string
-  linkBorder: string
-  hlBg: string
-  hlHoverBg: string
-  hlText: string
-  hlBorder: string
-  socialBg: string
-  socialHoverBg: string
-  socialText: string
-  socialBorder: string
-  footerColor: string
-  badgeBg: string
-  badgeText: string
-  badgeBorder: string
-  mutedSurface: string
-  defaultAccent: string
-}
-
-const THEME_PALETTES: Record<CardThemePreset, ThemePalette> = {
-  minimal: {
-    isDark: false,
-    pageBg: '#fafafa',
-    pageText: '#18181b',
-    cardBg: '#ffffff',
-    cardBorder: 'rgba(228,228,231,0.9)',
-    cardShadow: '0 2px 10px rgba(0,0,0,0.04)',
-    titleColor: '#09090b',
-    subtitleColor: '#71717a',
-    bioColor: '#52525b',
-    linkBg: '#fafafa',
-    linkHoverBg: '#f4f4f5',
-    linkText: '#18181b',
-    linkBorder: 'rgba(228,228,231,0.95)',
-    hlBg: '#09090b',
-    hlHoverBg: '#27272a',
-    hlText: '#ffffff',
-    hlBorder: '#09090b',
-    socialBg: '#f4f4f5',
-    socialHoverBg: '#e4e4e7',
-    socialText: '#3f3f46',
-    socialBorder: 'transparent',
-    footerColor: '#a1a1aa',
-    badgeBg: '#f4f4f5',
-    badgeText: '#3f3f46',
-    badgeBorder: '#e4e4e7',
-    mutedSurface: 'rgba(24,24,27,0.04)',
-    defaultAccent: '#18181b',
-  },
-  glass: {
-    isDark: false,
-    pageBg: 'linear-gradient(135deg, #eef2ff 0%, #ffffff 50%, #f0f9ff 100%)',
-    pageText: '#0f172a',
-    cardBg: 'rgba(255,255,255,0.78)',
-    cardBorder: 'rgba(255,255,255,0.88)',
-    cardShadow: '0 16px 40px rgba(79,70,229,0.08)',
-    titleColor: '#020617',
-    subtitleColor: 'rgba(79,70,229,0.85)',
-    bioColor: '#475569',
-    linkBg: 'rgba(255,255,255,0.84)',
-    linkHoverBg: '#ffffff',
-    linkText: '#0f172a',
-    linkBorder: 'rgba(226,232,240,0.85)',
-    hlBg: '#4f46e5',
-    hlHoverBg: '#6366f1',
-    hlText: '#ffffff',
-    hlBorder: '#6366f1',
-    socialBg: 'rgba(255,255,255,0.84)',
-    socialHoverBg: '#ffffff',
-    socialText: '#334155',
-    socialBorder: 'rgba(226,232,240,0.85)',
-    footerColor: '#94a3b8',
-    badgeBg: '#eef2ff',
-    badgeText: '#4338ca',
-    badgeBorder: 'rgba(199,210,254,0.8)',
-    mutedSurface: 'rgba(79,70,229,0.05)',
-    defaultAccent: '#4f46e5',
-  },
-  midnight: {
-    isDark: true,
-    pageBg: '#09090b',
-    pageText: '#f4f4f5',
-    cardBg: 'rgba(24,24,27,0.92)',
-    cardBorder: '#27272a',
-    cardShadow: '0 24px 60px rgba(0,0,0,0.55)',
-    titleColor: '#ffffff',
-    subtitleColor: '#a1a1aa',
-    bioColor: '#d4d4d8',
-    linkBg: 'rgba(39,39,42,0.82)',
-    linkHoverBg: '#27272a',
-    linkText: '#f4f4f5',
-    linkBorder: 'rgba(63,63,70,0.85)',
-    hlBg: '#6366f1',
-    hlHoverBg: '#818cf8',
-    hlText: '#ffffff',
-    hlBorder: 'rgba(129,140,248,0.5)',
-    socialBg: '#27272a',
-    socialHoverBg: '#3f3f46',
-    socialText: '#e4e4e7',
-    socialBorder: 'rgba(63,63,70,0.7)',
-    footerColor: '#71717a',
-    badgeBg: '#27272a',
-    badgeText: '#e4e4e7',
-    badgeBorder: '#3f3f46',
-    mutedSurface: 'rgba(255,255,255,0.05)',
-    defaultAccent: '#6366f1',
-  },
-  sunset: {
-    isDark: false,
-    pageBg: 'linear-gradient(180deg, #fffbeb 0%, #fff7ed 55%, #fff1f2 100%)',
-    pageText: '#1c1917',
-    cardBg: 'rgba(255,255,255,0.88)',
-    cardBorder: 'rgba(254,215,170,0.75)',
-    cardShadow: '0 16px 38px rgba(249,115,22,0.1)',
-    titleColor: '#1c1917',
-    subtitleColor: 'rgba(194,65,12,0.85)',
-    bioColor: '#57534e',
-    linkBg: 'rgba(255,247,237,0.82)',
-    linkHoverBg: 'rgba(255,237,213,0.9)',
-    linkText: '#1c1917',
-    linkBorder: 'rgba(254,215,170,0.8)',
-    hlBg: 'linear-gradient(90deg, #f97316 0%, #f43f5e 100%)',
-    hlHoverBg: 'linear-gradient(90deg, #ea580c 0%, #e11d48 100%)',
-    hlText: '#ffffff',
-    hlBorder: 'transparent',
-    socialBg: 'rgba(255,237,213,0.8)',
-    socialHoverBg: 'rgba(254,215,170,0.9)',
-    socialText: '#9a3412',
-    socialBorder: 'transparent',
-    footerColor: '#a8a29e',
-    badgeBg: '#ffedd5',
-    badgeText: '#9a3412',
-    badgeBorder: '#fed7aa',
-    mutedSurface: 'rgba(249,115,22,0.06)',
-    defaultAccent: '#f97316',
-  },
-  forest: {
-    isDark: true,
-    pageBg: 'linear-gradient(180deg, #022c22 0%, #042f2e 55%, #09090b 100%)',
-    pageText: '#ecfdf5',
-    cardBg: 'rgba(2,44,34,0.76)',
-    cardBorder: 'rgba(6,95,70,0.65)',
-    cardShadow: '0 24px 60px rgba(0,0,0,0.45)',
-    titleColor: '#ffffff',
-    subtitleColor: 'rgba(110,231,183,0.92)',
-    bioColor: 'rgba(209,250,229,0.82)',
-    linkBg: 'rgba(6,78,59,0.52)',
-    linkHoverBg: 'rgba(6,78,59,0.82)',
-    linkText: '#ecfdf5',
-    linkBorder: 'rgba(6,95,70,0.75)',
-    hlBg: '#10b981',
-    hlHoverBg: '#34d399',
-    hlText: '#022c22',
-    hlBorder: '#34d399',
-    socialBg: 'rgba(6,78,59,0.65)',
-    socialHoverBg: 'rgba(6,95,70,0.85)',
-    socialText: '#a7f3d0',
-    socialBorder: 'rgba(6,95,70,0.75)',
-    footerColor: 'rgba(52,211,153,0.6)',
-    badgeBg: 'rgba(6,78,59,0.85)',
-    badgeText: '#a7f3d0',
-    badgeBorder: 'rgba(4,120,87,0.8)',
-    mutedSurface: 'rgba(16,185,129,0.08)',
-    defaultAccent: '#10b981',
-  },
-  ocean: {
-    isDark: true,
-    pageBg: 'linear-gradient(135deg, #082f49 0%, #0f172a 55%, #1e1b4b 100%)',
-    pageText: '#f0f9ff',
-    cardBg: 'rgba(15,23,42,0.78)',
-    cardBorder: 'rgba(7,89,133,0.55)',
-    cardShadow: '0 24px 60px rgba(0,0,0,0.45)',
-    titleColor: '#ffffff',
-    subtitleColor: '#7dd3fc',
-    bioColor: '#cbd5e1',
-    linkBg: 'rgba(30,41,59,0.72)',
-    linkHoverBg: '#1e293b',
-    linkText: '#f0f9ff',
-    linkBorder: 'rgba(7,89,133,0.55)',
-    hlBg: '#0ea5e9',
-    hlHoverBg: '#38bdf8',
-    hlText: '#020617',
-    hlBorder: '#38bdf8',
-    socialBg: 'rgba(30,41,59,0.85)',
-    socialHoverBg: 'rgba(12,74,110,0.85)',
-    socialText: '#bae6fd',
-    socialBorder: 'rgba(7,89,133,0.55)',
-    footerColor: '#94a3b8',
-    badgeBg: 'rgba(12,74,110,0.72)',
-    badgeText: '#bae6fd',
-    badgeBorder: 'rgba(3,105,161,0.65)',
-    mutedSurface: 'rgba(14,165,233,0.08)',
-    defaultAccent: '#0ea5e9',
-  },
 }
 
 const RADIUS_MAP: Record<CardConfig['theme']['buttonStyle'], string> = {
@@ -671,9 +465,10 @@ export interface RenderStaticCardOptions {
 }
 
 export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCardOptions): string {
-  const palette = THEME_PALETTES[card.theme.preset] ?? THEME_PALETTES.minimal
+  const palette = CARD_THEME_PALETTES[card.theme.preset] ?? CARD_THEME_PALETTES.minimal
   const customAccent = sanitizeCardHexColor(card.theme.accentColor)
   const accent = customAccent ?? palette.defaultAccent
+  const avatarBg = customAccent ?? palette.avatarBg
   const hlBg = customAccent ?? palette.hlBg
   const hlHoverBg = customAccent ?? palette.hlHoverBg
   const hlText = customAccent ? '#ffffff' : palette.hlText
@@ -710,28 +505,29 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
   const cardRadius = surfaceStyle === 'frameless'
     ? '0px'
     : (CARD_RADIUS_PX[card.theme.cardRadius ?? 'lg'] ?? CARD_RADIUS_PX.lg)
-  const cardShadow = surfaceStyle === 'frameless'
+  const shadowKey = card.theme.shadow ?? 'md'
+  const cardShadow = (surfaceStyle === 'frameless' || surfaceStyle === 'outline')
     ? 'none'
-    : (CARD_SHADOW_CSS[card.theme.shadow ?? 'md'] ?? CARD_SHADOW_CSS.md)
+    : (shadowKey === 'md' ? palette.cardShadow : (CARD_SHADOW_CSS[shadowKey] ?? palette.cardShadow))
   const fontStack = CARD_FONT_STACK[card.theme.fontFamily ?? 'sans'] ?? CARD_FONT_STACK.sans
   const bannerUrl = sanitizeCardImageUrl(card.theme.bannerImageUrl)
   const bannerHeight = CARD_BANNER_HEIGHT_PX[card.theme.bannerHeight ?? 'md'] ?? CARD_BANNER_HEIGHT_PX.md
   const avatarRadius = CARD_AVATAR_RADIUS_PX[card.theme.avatarShape ?? 'circle'] ?? CARD_AVATAR_RADIUS_PX.circle
 
-  let cardSurfaceCss = `background:var(--card-bg);border:1px solid var(--card-border);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)`
+  let cardSurfaceCss = `background:var(--card-bg);border:1px solid var(--card-border);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)`
   if (surfaceStyle === 'solid') {
     cardSurfaceCss = palette.isDark
       ? 'background:#18181b;border:1px solid #27272a'
-      : 'background:#ffffff;border:1px solid rgba(228,228,231,0.9)'
+      : 'background:#ffffff;border:1px solid rgba(228,228,231,0.95)'
   }
   else if (surfaceStyle === 'glass') {
     cardSurfaceCss = palette.isDark
-      ? 'background:rgba(24,24,27,0.6);border:1px solid rgba(255,255,255,0.15);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)'
-      : 'background:rgba(255,255,255,0.68);border:1px solid rgba(255,255,255,0.8);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)'
+      ? 'background:rgba(24,24,27,0.62);border:1px solid rgba(255,255,255,0.14);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)'
+      : 'background:rgba(255,255,255,0.7);border:1px solid rgba(255,255,255,0.88);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)'
   }
   else if (surfaceStyle === 'outline') {
     cardSurfaceCss = palette.isDark
-      ? 'background:transparent;border:1.5px solid rgba(255,255,255,0.25)'
+      ? 'background:transparent;border:1.5px solid rgba(255,255,255,0.24)'
       : 'background:transparent;border:1.5px solid rgba(24,24,27,0.2)'
   }
   else if (surfaceStyle === 'frameless') {
@@ -851,7 +647,7 @@ ${ogImage ? `<meta property="og:image" content="${escapeHtml(ogImage)}">` : ''}
 ${card.seo.noindex ? '<meta name="robots" content="noindex,nofollow">' : ''}
 ${analyticsHead}
 <style>
-:root{--accent:${accent};--card-bg:${palette.cardBg};--card-border:${palette.cardBorder};--title:${palette.titleColor};--sub:${palette.subtitleColor};--bio:${palette.bioColor};--link-bg:${palette.linkBg};--link-hover:${palette.linkHoverBg};--link-text:${palette.linkText};--link-border:${palette.linkBorder};--hl-bg:${hlBg};--hl-hover:${hlHoverBg};--hl-text:${hlText};--hl-border:${hlBorder};--social-bg:${palette.socialBg};--social-hover:${palette.socialHoverBg};--social-text:${palette.socialText};--social-border:${palette.socialBorder};--footer:${palette.footerColor};--badge-bg:${palette.badgeBg};--badge-text:${palette.badgeText};--badge-border:${palette.badgeBorder};--muted:${palette.mutedSurface}}
+:root{--accent:${accent};--avatar-bg:${avatarBg};--card-bg:${palette.cardBg};--card-border:${palette.cardBorder};--title:${palette.titleColor};--sub:${palette.subtitleColor};--bio:${palette.bioColor};--link-bg:${palette.linkBg};--link-hover:${palette.linkHoverBg};--link-text:${palette.linkText};--link-border:${palette.linkBorder};--hl-bg:${hlBg};--hl-hover:${hlHoverBg};--hl-text:${hlText};--hl-border:${hlBorder};--hl-shadow:${palette.hlShadow};--social-bg:${palette.socialBg};--social-hover:${palette.socialHoverBg};--social-text:${palette.socialText};--social-border:${palette.socialBorder};--footer:${palette.footerColor};--badge-bg:${palette.badgeBg};--badge-text:${palette.badgeText};--badge-border:${palette.badgeBorder};--muted:${palette.mutedSurface}}
 *{box-sizing:border-box}
 body{margin:0;position:relative;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:${isCompact ? '20px 14px' : '32px 16px'};font-family:${fontStack};background:${pageBgCss};color:${palette.pageText};-webkit-font-smoothing:antialiased;overflow-x:clip}
 .bg-layer,.bg-pattern{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
@@ -867,9 +663,9 @@ body{margin:0;position:relative;min-height:100dvh;display:flex;align-items:cente
 .profile-align-left{align-items:flex-start;text-align:left}
 .profile-align-left .title-row{justify-content:flex-start}
 .profile-left{flex-direction:row;align-items:center;text-align:left;gap:14px}
-.avatar{width:${isCompact ? '64px' : '76px'};height:${isCompact ? '64px' : '76px'};border-radius:${avatarRadius};object-fit:cover;border:2px solid var(--card-border);flex-shrink:0}
+.avatar{width:${isCompact ? '64px' : '76px'};height:${isCompact ? '64px' : '76px'};border-radius:${avatarRadius};object-fit:cover;border:2px solid var(--card-border);box-shadow:0 8px 22px -6px rgba(15,23,42,0.18);flex-shrink:0}
 .avatar.has-banner{margin-top:${isCompact ? '-48px' : '-56px'};border:4px solid ${palette.isDark ? '#18181b' : '#ffffff'};position:relative;z-index:1}
-.avatar-fallback{display:grid;place-items:center;background:var(--accent);color:#fff;font-size:24px;font-weight:700;letter-spacing:.02em}
+.avatar-fallback{display:grid;place-items:center;background:var(--avatar-bg);color:#fff;font-size:24px;font-weight:700;letter-spacing:.02em}
 .profile-meta{min-width:0}
 .title-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
 .profile-left .title-row{justify-content:flex-start}
@@ -885,11 +681,11 @@ h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weigh
 .links-list{display:flex;flex-direction:column;gap:10px}
 .link-btn,.jr-action{width:100%;display:flex;align-items:center;gap:12px;padding:${isCompact ? '11px 14px' : '13px 15px'};text-decoration:none;background:var(--link-bg);color:var(--link-text);border:1px solid var(--link-border);transition:transform .15s ease,background .15s ease,box-shadow .15s ease,filter .15s ease;cursor:pointer;font:inherit;text-align:left}
 .link-btn:hover,.jr-action:hover{background:var(--link-hover);${linkHoverTransformCss}}
-.link-btn.is-hl,.jr-tile.is-hl,.jr-action-solid{background:var(--hl-bg);color:var(--hl-text);border-color:var(--hl-border)}
+.link-btn.is-hl,.jr-tile.is-hl,.jr-action-solid{background:var(--hl-bg);color:var(--hl-text);border-color:var(--hl-border);box-shadow:var(--hl-shadow)}
 .link-btn.is-hl:hover,.jr-tile.is-hl:hover,.jr-action-solid:hover{background:var(--hl-hover)}
 .jr-action-outline{background:transparent}
 .link-icon{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--muted);flex-shrink:0}
-.is-hl .link-icon,.jr-action-solid .link-icon{background:rgba(255,255,255,0.16)}
+.is-hl .link-icon,.jr-action-solid .link-icon{background:rgba(255,255,255,0.18)}
 .link-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .link-title{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .link-sub{font-size:12px;opacity:.72;line-height:1.4;overflow:hidden;text-overflow:ellipsis}

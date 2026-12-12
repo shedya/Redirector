@@ -26,6 +26,7 @@ import {
   CARD_CUSTOM_CSS_SELECTORS,
   CARD_GRADIENT_PRESETS,
   CARD_THEMES,
+  CARD_THEME_PALETTES,
   COMMON_LINK_ICONS,
   SOCIAL_PLATFORM_META,
 } from '~~/shared/utils/card-themes'
@@ -1398,9 +1399,22 @@ async function deleteCurrentCard() {
                       @click="setThemePreset(preset.id)"
                     >
                       <span
-                        class="size-8 shrink-0 rounded-lg border border-black/10"
-                        :style="{ backgroundColor: preset.defaultAccent }"
-                      />
+                        class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-black/10 p-1.5 shadow-xs"
+                        :style="{ background: CARD_THEME_PALETTES[preset.id].pageBg }"
+                      >
+                        <span
+                          class="flex size-full flex-col items-center justify-center gap-1 rounded-[5px] border px-1"
+                          :style="{
+                            background: CARD_THEME_PALETTES[preset.id].cardBg,
+                            borderColor: CARD_THEME_PALETTES[preset.id].cardBorder,
+                          }"
+                        >
+                          <span
+                            class="h-1.5 w-full rounded-full"
+                            :style="{ background: CARD_THEME_PALETTES[preset.id].hlBg }"
+                          />
+                        </span>
+                      </span>
                       <div class="min-w-0">
                         <p class="text-sm font-medium text-highlighted">
                           {{ preset.label }}
@@ -1767,20 +1781,26 @@ async function deleteCurrentCard() {
 
           <!-- Column 3: Sticky Real-Time WYSIWYG Preview -->
           <aside class="xl:sticky xl:top-6 xl:self-start">
-            <div class="overflow-hidden rounded-[2rem] border-4 border-zinc-800 bg-zinc-950 shadow-xl dark:border-zinc-700">
-              <div class="flex items-center justify-between gap-2 bg-zinc-900 px-4 py-2 text-[11px] font-mono text-zinc-400">
-                <span class="shrink-0">实时预渲染预览</span>
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <span class="truncate">{{ activeDomain }}/{{ draft.slug || 'slug' }}</span>
-                  <button
-                    type="button"
-                    title="放大预览（支持桌面 / 手机视口切换）"
-                    class="inline-flex size-5 shrink-0 items-center justify-center rounded bg-zinc-800 text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-white"
-                    @click="cardPreviewModalOpen = true"
-                  >
-                    <UIcon name="i-lucide-maximize-2" class="size-3" />
-                  </button>
+            <div class="overflow-hidden rounded-[1.75rem] border border-default bg-elevated shadow-xl ring-1 ring-black/5 dark:ring-white/10">
+              <div class="flex items-center justify-between gap-2 border-b border-muted bg-default/90 px-4 py-2.5 text-[11px]">
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="size-2.5 rounded-full bg-rose-400/80" />
+                  <span class="size-2.5 rounded-full bg-amber-400/80" />
+                  <span class="size-2.5 rounded-full bg-emerald-400/80" />
                 </div>
+                <div class="flex min-w-0 flex-1 items-center justify-center">
+                  <span class="truncate rounded-full border border-muted bg-elevated px-2.5 py-0.5 font-mono text-[11px] text-muted">
+                    {{ activeDomain }}/{{ draft.slug || 'slug' }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  title="放大预览（支持桌面 / 手机视口切换）"
+                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-muted bg-elevated text-muted transition-colors hover:border-accented hover:text-highlighted"
+                  @click="cardPreviewModalOpen = true"
+                >
+                  <UIcon name="i-lucide-maximize-2" class="size-3.5" />
+                </button>
               </div>
               <div class="max-h-[640px] overflow-y-auto">
                 <CardRenderer :card="draft" preview />

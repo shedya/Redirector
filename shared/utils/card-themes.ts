@@ -313,3 +313,225 @@ export function formatCssUrlValue(safeUrl: string): string {
   return `url("${safeUrl.replace(/["\\()\r\n]/g, encodeURIComponent)}")`
 }
 
+export interface CardThemePalette {
+  isDark: boolean
+  pageBg: string
+  pageText: string
+  cardBg: string
+  cardBorder: string
+  cardShadow: string
+  avatarBg: string
+  titleColor: string
+  subtitleColor: string
+  bioColor: string
+  linkBg: string
+  linkHoverBg: string
+  linkText: string
+  linkBorder: string
+  hlBg: string
+  hlHoverBg: string
+  hlText: string
+  hlBorder: string
+  hlShadow: string
+  socialBg: string
+  socialHoverBg: string
+  socialText: string
+  socialBorder: string
+  footerColor: string
+  badgeBg: string
+  badgeText: string
+  badgeBorder: string
+  mutedSurface: string
+  defaultAccent: string
+}
+
+export const CARD_THEME_PALETTES: Record<CardThemePreset, CardThemePalette> = {
+  minimal: {
+    isDark: false,
+    pageBg: 'radial-gradient(circle at 50% 0%, #ffffff 0%, #f4f4f5 100%)',
+    pageText: '#18181b',
+    cardBg: '#ffffff',
+    cardBorder: 'rgba(228,228,231,0.95)',
+    cardShadow: '0 14px 36px -10px rgba(9,9,11,0.08), 0 1px 3px rgba(9,9,11,0.04)',
+    avatarBg: 'linear-gradient(135deg, #27272a 0%, #09090b 100%)',
+    titleColor: '#09090b',
+    subtitleColor: '#71717a',
+    bioColor: '#52525b',
+    linkBg: '#fafafa',
+    linkHoverBg: '#f4f4f5',
+    linkText: '#18181b',
+    linkBorder: 'rgba(228,228,231,0.95)',
+    hlBg: 'linear-gradient(135deg, #27272a 0%, #09090b 100%)',
+    hlHoverBg: 'linear-gradient(135deg, #3f3f46 0%, #18181b 100%)',
+    hlText: '#ffffff',
+    hlBorder: '#18181b',
+    hlShadow: '0 10px 24px -6px rgba(9,9,11,0.28)',
+    socialBg: '#f4f4f5',
+    socialHoverBg: '#e4e4e7',
+    socialText: '#3f3f46',
+    socialBorder: 'rgba(228,228,231,0.8)',
+    footerColor: '#a1a1aa',
+    badgeBg: '#f4f4f5',
+    badgeText: '#3f3f46',
+    badgeBorder: '#e4e4e7',
+    mutedSurface: 'rgba(24,24,27,0.05)',
+    defaultAccent: '#18181b',
+  },
+  glass: {
+    isDark: false,
+    pageBg: 'radial-gradient(at 15% 10%, rgba(129,140,248,0.26) 0px, transparent 50%), radial-gradient(at 85% 15%, rgba(56,189,248,0.24) 0px, transparent 48%), radial-gradient(at 50% 95%, rgba(232,121,249,0.14) 0px, transparent 55%), linear-gradient(160deg, #eef2ff 0%, #f8fafc 50%, #f0f9ff 100%)',
+    pageText: '#0f172a',
+    cardBg: 'rgba(255,255,255,0.82)',
+    cardBorder: 'rgba(255,255,255,0.92)',
+    cardShadow: '0 22px 52px -12px rgba(79,70,229,0.15), 0 2px 6px rgba(15,23,42,0.04)',
+    avatarBg: 'linear-gradient(135deg, #6366f1 0%, #3b82f6 100%)',
+    titleColor: '#0f172a',
+    subtitleColor: '#4f46e5',
+    bioColor: '#475569',
+    linkBg: 'rgba(255,255,255,0.88)',
+    linkHoverBg: '#ffffff',
+    linkText: '#0f172a',
+    linkBorder: 'rgba(226,232,240,0.92)',
+    hlBg: 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)',
+    hlHoverBg: 'linear-gradient(135deg, #4338ca 0%, #4f46e5 100%)',
+    hlText: '#ffffff',
+    hlBorder: 'rgba(99,102,241,0.75)',
+    hlShadow: '0 12px 26px -6px rgba(79,70,229,0.42)',
+    socialBg: 'rgba(255,255,255,0.9)',
+    socialHoverBg: '#ffffff',
+    socialText: '#334155',
+    socialBorder: 'rgba(226,232,240,0.9)',
+    footerColor: '#94a3b8',
+    badgeBg: '#eef2ff',
+    badgeText: '#4338ca',
+    badgeBorder: 'rgba(199,210,254,0.85)',
+    mutedSurface: 'rgba(79,70,229,0.07)',
+    defaultAccent: '#4f46e5',
+  },
+  midnight: {
+    isDark: true,
+    pageBg: 'radial-gradient(ellipse 80% 50% at 50% -10%, rgba(99,102,241,0.24), transparent 65%), #09090b',
+    pageText: '#f4f4f5',
+    cardBg: 'rgba(24,24,27,0.86)',
+    cardBorder: 'rgba(255,255,255,0.09)',
+    cardShadow: '0 28px 64px -12px rgba(0,0,0,0.68)',
+    avatarBg: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+    titleColor: '#ffffff',
+    subtitleColor: '#a1a1aa',
+    bioColor: '#d4d4d8',
+    linkBg: 'rgba(39,39,42,0.72)',
+    linkHoverBg: 'rgba(63,63,70,0.76)',
+    linkText: '#f4f4f5',
+    linkBorder: 'rgba(255,255,255,0.08)',
+    hlBg: 'linear-gradient(135deg, #6366f1 0%, #7c3aed 100%)',
+    hlHoverBg: 'linear-gradient(135deg, #818cf8 0%, #8b5cf6 100%)',
+    hlText: '#ffffff',
+    hlBorder: 'rgba(129,140,248,0.45)',
+    hlShadow: '0 12px 28px -6px rgba(99,102,241,0.45)',
+    socialBg: 'rgba(39,39,42,0.85)',
+    socialHoverBg: 'rgba(63,63,70,0.9)',
+    socialText: '#e4e4e7',
+    socialBorder: 'rgba(255,255,255,0.09)',
+    footerColor: '#71717a',
+    badgeBg: 'rgba(39,39,42,0.9)',
+    badgeText: '#e4e4e7',
+    badgeBorder: 'rgba(255,255,255,0.1)',
+    mutedSurface: 'rgba(255,255,255,0.07)',
+    defaultAccent: '#6366f1',
+  },
+  sunset: {
+    isDark: false,
+    pageBg: 'radial-gradient(at 20% 10%, rgba(251,146,60,0.25) 0px, transparent 50%), radial-gradient(at 80% 90%, rgba(251,113,133,0.22) 0px, transparent 52%), linear-gradient(160deg, #fffbeb 0%, #fff7ed 50%, #fff1f2 100%)',
+    pageText: '#1c1917',
+    cardBg: 'rgba(255,255,255,0.86)',
+    cardBorder: 'rgba(254,215,170,0.82)',
+    cardShadow: '0 22px 48px -12px rgba(249,115,22,0.16)',
+    avatarBg: 'linear-gradient(135deg, #f97316 0%, #f43f5e 100%)',
+    titleColor: '#1c1917',
+    subtitleColor: '#c2410c',
+    bioColor: '#57534e',
+    linkBg: 'rgba(255,247,237,0.86)',
+    linkHoverBg: 'rgba(255,237,213,0.92)',
+    linkText: '#1c1917',
+    linkBorder: 'rgba(254,215,170,0.85)',
+    hlBg: 'linear-gradient(135deg, #f97316 0%, #f43f5e 100%)',
+    hlHoverBg: 'linear-gradient(135deg, #ea580c 0%, #e11d48 100%)',
+    hlText: '#ffffff',
+    hlBorder: 'transparent',
+    hlShadow: '0 12px 26px -6px rgba(249,115,22,0.42)',
+    socialBg: 'rgba(255,237,213,0.85)',
+    socialHoverBg: 'rgba(254,215,170,0.95)',
+    socialText: '#9a3412',
+    socialBorder: 'rgba(254,215,170,0.7)',
+    footerColor: '#a8a29e',
+    badgeBg: '#ffedd5',
+    badgeText: '#9a3412',
+    badgeBorder: '#fed7aa',
+    mutedSurface: 'rgba(249,115,22,0.08)',
+    defaultAccent: '#f97316',
+  },
+  forest: {
+    isDark: true,
+    pageBg: 'radial-gradient(ellipse 75% 50% at 50% 0%, rgba(16,185,129,0.22), transparent 65%), linear-gradient(180deg, #022c22 0%, #042f2e 55%, #09090b 100%)',
+    pageText: '#ecfdf5',
+    cardBg: 'rgba(6,40,32,0.78)',
+    cardBorder: 'rgba(52,211,153,0.18)',
+    cardShadow: '0 28px 60px -12px rgba(0,0,0,0.58)',
+    avatarBg: 'linear-gradient(135deg, #10b981 0%, #14b8a6 100%)',
+    titleColor: '#ffffff',
+    subtitleColor: '#6ee7b7',
+    bioColor: 'rgba(209,250,229,0.82)',
+    linkBg: 'rgba(6,78,59,0.52)',
+    linkHoverBg: 'rgba(6,78,59,0.8)',
+    linkText: '#ecfdf5',
+    linkBorder: 'rgba(52,211,153,0.2)',
+    hlBg: 'linear-gradient(135deg, #10b981 0%, #34d399 100%)',
+    hlHoverBg: 'linear-gradient(135deg, #34d399 0%, #6ee7b7 100%)',
+    hlText: '#022c22',
+    hlBorder: 'rgba(110,231,183,0.6)',
+    hlShadow: '0 12px 26px -6px rgba(16,185,129,0.38)',
+    socialBg: 'rgba(6,78,59,0.65)',
+    socialHoverBg: 'rgba(6,95,70,0.85)',
+    socialText: '#a7f3d0',
+    socialBorder: 'rgba(52,211,153,0.22)',
+    footerColor: 'rgba(110,231,183,0.55)',
+    badgeBg: 'rgba(6,78,59,0.85)',
+    badgeText: '#a7f3d0',
+    badgeBorder: 'rgba(52,211,153,0.3)',
+    mutedSurface: 'rgba(16,185,129,0.12)',
+    defaultAccent: '#10b981',
+  },
+  ocean: {
+    isDark: true,
+    pageBg: 'radial-gradient(ellipse 80% 50% at 50% 0%, rgba(14,165,233,0.24), transparent 65%), linear-gradient(145deg, #082f49 0%, #0f172a 55%, #1e1b4b 100%)',
+    pageText: '#f0f9ff',
+    cardBg: 'rgba(15,23,42,0.8)',
+    cardBorder: 'rgba(56,189,248,0.18)',
+    cardShadow: '0 28px 60px -12px rgba(0,0,0,0.58)',
+    avatarBg: 'linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%)',
+    titleColor: '#ffffff',
+    subtitleColor: '#7dd3fc',
+    bioColor: '#cbd5e1',
+    linkBg: 'rgba(30,41,59,0.74)',
+    linkHoverBg: 'rgba(30,41,59,0.95)',
+    linkText: '#f0f9ff',
+    linkBorder: 'rgba(56,189,248,0.18)',
+    hlBg: 'linear-gradient(135deg, #0ea5e9 0%, #38bdf8 100%)',
+    hlHoverBg: 'linear-gradient(135deg, #38bdf8 0%, #7dd3fc 100%)',
+    hlText: '#020617',
+    hlBorder: 'rgba(125,211,252,0.6)',
+    hlShadow: '0 12px 26px -6px rgba(14,165,233,0.4)',
+    socialBg: 'rgba(30,41,59,0.85)',
+    socialHoverBg: 'rgba(12,74,110,0.85)',
+    socialText: '#bae6fd',
+    socialBorder: 'rgba(56,189,248,0.2)',
+    footerColor: '#94a3b8',
+    badgeBg: 'rgba(12,74,110,0.72)',
+    badgeText: '#bae6fd',
+    badgeBorder: 'rgba(56,189,248,0.28)',
+    mutedSurface: 'rgba(14,165,233,0.12)',
+    defaultAccent: '#0ea5e9',
+  },
+}
+
+

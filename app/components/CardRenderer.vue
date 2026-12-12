@@ -18,7 +18,7 @@ import {
   CARD_RADIUS_PX,
   CARD_SHADOW_CSS,
   CARD_THEMES,
-  DARK_THEME_PRESETS,
+  CARD_THEME_PALETTES,
   SOCIAL_PLATFORM_META,
   buildCardPatternCss,
   formatCssUrlValue,
@@ -40,7 +40,8 @@ const props = withDefaults(defineProps<{
 
 const preset = computed(() => props.card.theme?.preset ?? 'minimal')
 const theme = computed(() => CARD_THEMES[preset.value] ?? CARD_THEMES.minimal)
-const isDarkPreset = computed(() => DARK_THEME_PRESETS.has(preset.value))
+const palette = computed(() => CARD_THEME_PALETTES[preset.value] ?? CARD_THEME_PALETTES.minimal)
+const isDarkPreset = computed(() => palette.value.isDark)
 const buttonRadius = computed(() => BUTTON_RADIUS_CLASS[props.card.theme?.buttonStyle ?? 'rounded'] ?? 'rounded-xl')
 const isCompact = computed(() => props.card.theme?.layout === 'compact')
 const isLeftAlign = computed(() => props.card.theme?.textAlign === 'left')
@@ -61,18 +62,46 @@ const bgBlurPx = computed(() => {
   return Math.max(0, Math.min(24, val))
 })
 
+const customAccent = computed(() => sanitizeCardHexColor(props.card.theme?.accentColor))
+
 const pageStyle = computed<CSSProperties>(() => {
-  const style: CSSProperties = {
-    fontFamily: CARD_FONT_STACK[props.card.theme?.fontFamily ?? 'sans'] ?? CARD_FONT_STACK.sans,
-  }
+  const p = palette.value
+  const accent = customAccent.value
+  let background = p.pageBg
   if (backgroundType.value === 'solid' && safeBgColor.value) {
-    style.background = safeBgColor.value
-    style.backgroundImage = 'none'
+    background = safeBgColor.value
   }
   else if (backgroundType.value === 'gradient' && safeBgGradient.value) {
-    style.backgroundImage = safeBgGradient.value
+    background = safeBgGradient.value
   }
-  return style
+
+  return {
+    fontFamily: CARD_FONT_STACK[props.card.theme?.fontFamily ?? 'sans'] ?? CARD_FONT_STACK.sans,
+    background,
+    color: p.pageText,
+    '--rc-title': p.titleColor,
+    '--rc-sub': p.subtitleColor,
+    '--rc-bio': p.bioColor,
+    '--rc-link-bg': p.linkBg,
+    '--rc-link-hover': p.linkHoverBg,
+    '--rc-link-text': p.linkText,
+    '--rc-link-border': p.linkBorder,
+    '--rc-hl-bg': accent || p.hlBg,
+    '--rc-hl-hover': accent || p.hlHoverBg,
+    '--rc-hl-text': accent ? '#ffffff' : p.hlText,
+    '--rc-hl-border': accent || p.hlBorder,
+    '--rc-hl-shadow': p.hlShadow,
+    '--rc-social-bg': p.socialBg,
+    '--rc-social-hover': p.socialHoverBg,
+    '--rc-social-text': p.socialText,
+    '--rc-social-border': p.socialBorder,
+    '--rc-footer': p.footerColor,
+    '--rc-badge-bg': p.badgeBg,
+    '--rc-badge-text': p.badgeText,
+    '--rc-badge-border': p.badgeBorder,
+    '--rc-muted': p.mutedSurface,
+    '--rc-avatar-bg': accent || p.avatarBg,
+  } as CSSProperties
 })
 
 const bgImageLayerStyle = computed<CSSProperties | undefined>(() => {
@@ -96,7 +125,7 @@ const patternLayerStyle = computed<CSSProperties | undefined>(() => {
 
 const shellStyle = computed<CSSProperties>(() => {
   if (props.preview && !props.fullWidth) {
-    return { maxWidth: '384px' }
+    return { maxWidth: '360px' }
   }
   const key = props.card.theme?.cardMaxWidth ?? 'md'
   return { maxWidth: CARD_MAX_WIDTH_PX[key] ?? CARD_MAX_WIDTH_PX.md }
@@ -104,35 +133,56 @@ const shellStyle = computed<CSSProperties>(() => {
 
 const surfaceStyle = computed(() => props.card.theme?.surfaceStyle ?? 'default')
 
-const cardSurfaceClass = computed(() => {
-  switch (surfaceStyle.value) {
-    case 'solid':
-      return isDarkPreset.value
-        ? 'bg-zinc-900 border border-zinc-800'
-        : 'bg-white border border-zinc-200/90'
-    case 'glass':
-      return isDarkPreset.value
-        ? 'bg-zinc-900/60 backdrop-blur-xl border border-white/15'
-        : 'bg-white/68 backdrop-blur-xl border border-white/80'
-    case 'outline':
-      return isDarkPreset.value
-        ? 'bg-transparent border-[1.5px] border-white/25'
-        : 'bg-transparent border-[1.5px] border-zinc-900/20'
-    case 'frameless':
-      return 'bg-transparent border-0 shadow-none'
-    case 'default':
-    default:
-      return theme.value.cardClass
-  }
-})
-
 const cardInlineStyle = computed<CSSProperties>(() => {
+  const p = palette.value
   if (surfaceStyle.value === 'frameless') {
-    return { boxShadow: 'none' }
+    return {
+      background: 'transparent',
+      border: 'none',
+      boxShadow: 'none',
+      borderRadius: '0px',
+    }
   }
+
   const radius = CARD_RADIUS_PX[props.card.theme?.cardRadius ?? 'lg'] ?? CARD_RADIUS_PX.lg
-  const shadow = CARD_SHADOW_CSS[props.card.theme?.shadow ?? 'md'] ?? CARD_SHADOW_CSS.md
+  const shadowKey = props.card.theme?.shadow ?? 'md'
+  const shadow = shadowKey === 'md'
+    ? p.cardShadow
+    : (CARD_SHADOW_CSS[shadowKey] ?? p.cardShadow)
+
+  if (surfaceStyle.value === 'solid') {
+    return {
+      background: isDarkPreset.value ? '#18181b' : '#ffffff',
+      border: isDarkPreset.value ? '1px solid #27272a' : '1px solid rgba(228,228,231,0.95)',
+      borderRadius: radius,
+      boxShadow: shadow,
+    }
+  }
+  if (surfaceStyle.value === 'glass') {
+    return {
+      background: isDarkPreset.value ? 'rgba(24,24,27,0.62)' : 'rgba(255,255,255,0.7)',
+      border: isDarkPreset.value ? '1px solid rgba(255,255,255,0.14)' : '1px solid rgba(255,255,255,0.88)',
+      backdropFilter: 'blur(20px)',
+      WebkitBackdropFilter: 'blur(20px)',
+      borderRadius: radius,
+      boxShadow: shadow,
+    }
+  }
+  if (surfaceStyle.value === 'outline') {
+    return {
+      background: 'transparent',
+      border: isDarkPreset.value ? '1.5px solid rgba(255,255,255,0.24)' : '1.5px solid rgba(24,24,27,0.2)',
+      borderRadius: radius,
+      boxShadow: 'none',
+    }
+  }
+
+  // 'default': palette curated card surface
   return {
+    background: p.cardBg,
+    border: `1px solid ${p.cardBorder}`,
+    backdropFilter: 'blur(18px)',
+    WebkitBackdropFilter: 'blur(18px)',
     borderRadius: radius,
     boxShadow: shadow,
   }
@@ -165,7 +215,7 @@ const initials = computed(() => {
 })
 
 const accentStyle = computed(() => {
-  const accent = sanitizeCardHexColor(props.card.theme?.accentColor)
+  const accent = customAccent.value
   if (!accent) return undefined
   return {
     backgroundColor: accent,
@@ -174,13 +224,26 @@ const accentStyle = computed(() => {
   }
 })
 
-const avatarFallbackStyle = computed<CSSProperties>(() => {
-  const accent = sanitizeCardHexColor(props.card.theme?.accentColor)
+const avatarRingStyle = computed<CSSProperties>(() => {
+  if (safeBannerUrl.value) {
+    return {
+      borderRadius: avatarRadiusPx.value,
+      border: `4px solid ${isDarkPreset.value ? '#18181b' : '#ffffff'}`,
+      boxShadow: '0 8px 20px -4px rgba(0,0,0,0.2)',
+    }
+  }
   return {
     borderRadius: avatarRadiusPx.value,
-    ...(accent ? { backgroundColor: accent, color: '#ffffff' } : {}),
+    border: `2px solid ${palette.value.cardBorder}`,
+    boxShadow: '0 8px 22px -6px rgba(15,23,42,0.18)',
   }
 })
+
+const avatarFallbackStyle = computed<CSSProperties>(() => ({
+  ...avatarRingStyle.value,
+  background: 'var(--rc-avatar-bg)',
+  color: '#ffffff',
+}))
 
 function isExternalUrl(url: string): boolean {
   return /^https?:\/\//i.test(url)
@@ -252,11 +315,8 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
 
 <template>
   <div
-    class="redirector-card-page relative w-full transition-colors duration-200"
-    :class="[
-      theme.pageClass,
-      preview ? 'min-h-full overflow-hidden py-6 px-4' : 'min-h-dvh overflow-x-clip py-10 px-4 sm:py-16 flex flex-col items-center justify-center',
-    ]"
+    class="redirector-card-page relative flex w-full flex-col items-center justify-center transition-colors duration-200"
+    :class="preview ? 'min-h-[540px] overflow-hidden py-8 px-4' : 'min-h-dvh overflow-x-clip py-10 px-4 sm:py-16'"
     :style="pageStyle"
   >
     <!-- Custom CSS injection (sanitized) -->
@@ -294,7 +354,6 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
     >
       <main
         class="redirector-card w-full overflow-hidden transition-all"
-        :class="cardSurfaceClass"
         :style="cardInlineStyle"
       >
         <!-- Optional Top Banner Cover -->
@@ -343,23 +402,16 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                   v-if="card.avatarUrl"
                   :src="card.avatarUrl"
                   :alt="card.title"
-                  class="redirector-avatar object-cover ring-2"
-                  :class="[
-                    isCompact ? 'size-16' : 'size-20',
-                    safeBannerUrl ? (isDarkPreset ? 'ring-zinc-900 ring-4' : 'ring-white ring-4') : 'ring-black/5 dark:ring-white/15',
-                  ]"
-                  :style="{ borderRadius: avatarRadiusPx }"
+                  class="redirector-avatar object-cover"
+                  :class="isCompact ? 'size-16' : 'size-20'"
+                  :style="avatarRingStyle"
                   loading="eager"
                   decoding="async"
                 >
                 <div
                   v-else
-                  class="redirector-avatar flex items-center justify-center font-semibold tracking-tight ring-2"
-                  :class="[
-                    isCompact ? 'size-16 text-lg' : 'size-20 text-xl',
-                    safeBannerUrl ? (isDarkPreset ? 'ring-zinc-900 ring-4' : 'ring-white ring-4') : 'ring-black/5',
-                    theme.socialClass,
-                  ]"
+                  class="redirector-avatar flex items-center justify-center font-bold tracking-tight"
+                  :class="isCompact ? 'size-16 text-lg' : 'size-20 text-2xl'"
                   :style="avatarFallbackStyle"
                 >
                   {{ initials }}
@@ -373,14 +425,13 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                 >
                   <h1
                     class="redirector-title font-bold tracking-tight"
-                    :class="[isCompact ? 'text-xl' : 'text-2xl', theme.titleClass]"
+                    :class="isCompact ? 'text-xl' : 'text-[22px] leading-tight'"
                   >
                     {{ card.title || '未命名卡片' }}
                   </h1>
                   <span
                     v-if="card.badge"
-                    class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-                    :class="theme.badgeClass"
+                    class="rc-badge inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
                   >
                     {{ card.badge }}
                   </span>
@@ -389,7 +440,6 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                 <p
                   v-if="card.subtitle"
                   class="redirector-subtitle text-sm font-medium"
-                  :class="theme.subtitleClass"
                 >
                   {{ card.subtitle }}
                 </p>
@@ -398,7 +448,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
               <p
                 v-if="card.bio"
                 class="redirector-bio text-sm leading-relaxed whitespace-pre-line"
-                :class="[isLeftAlign ? 'max-w-none' : 'max-w-sm', theme.bioClass]"
+                :class="isLeftAlign ? 'max-w-none' : 'max-w-sm'"
               >
                 {{ card.bio }}
               </p>
@@ -417,8 +467,8 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                   :rel="isExternalUrl(social.url) ? 'noopener noreferrer' : undefined"
                   :aria-label="social.label || SOCIAL_PLATFORM_META[social.platform]?.label || social.platform"
                   :title="social.label || SOCIAL_PLATFORM_META[social.platform]?.label || social.platform"
-                  class="redirector-social inline-flex size-9 items-center justify-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-95"
-                  :class="[theme.socialClass, preview ? 'cursor-default' : 'cursor-pointer']"
+                  class="redirector-social rc-social-btn inline-flex size-9 items-center justify-center rounded-full transition-all duration-150 hover:scale-105 active:scale-95"
+                  :class="preview ? 'cursor-default' : 'cursor-pointer'"
                   @click="handleSocialClick($event, social)"
                 >
                   <UIcon
@@ -434,7 +484,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
               v-if="enabledLinks.length > 0"
               aria-label="Links"
               class="flex flex-col"
-              :class="isCompact ? 'mt-5 gap-2.5' : 'mt-7 gap-3'"
+              :class="isCompact ? 'mt-5 gap-2.5' : 'mt-6 gap-3'"
             >
               <a
                 v-for="link in enabledLinks"
@@ -442,18 +492,17 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                 :href="preview ? undefined : link.url"
                 :target="preview || !isExternalUrl(link.url) ? undefined : '_blank'"
                 :rel="isExternalUrl(link.url) ? 'noopener noreferrer' : undefined"
-                class="redirector-link group relative flex items-center gap-3.5 px-4 transition-all duration-150"
+                class="redirector-link rc-link-btn group relative flex items-center gap-3.5 px-4 transition-all duration-150"
                 :class="[
                   buttonRadius,
                   linkHoverClass,
                   isCompact ? 'py-3' : 'py-3.5',
-                  link.highlight ? theme.linkHighlightClass : theme.linkClass,
+                  link.highlight ? 'is-highlight' : '',
                   preview ? 'cursor-default' : 'cursor-pointer',
                 ]"
-                :style="link.highlight && accentStyle ? accentStyle : undefined"
                 @click="handleLinkClick($event, link)"
               >
-                <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-black/5 dark:bg-white/10">
+                <span class="rc-link-icon flex size-9 shrink-0 items-center justify-center rounded-lg">
                   <UIcon
                     :name="link.icon || 'i-lucide-arrow-up-right'"
                     class="size-4.5"
@@ -468,7 +517,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                     <span
                       v-if="link.badge"
                       class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                      :class="link.highlight ? 'bg-white/20 text-white' : theme.badgeClass"
+                      :class="link.highlight ? 'bg-white/20 text-white' : 'rc-badge'"
                     >
                       {{ link.badge }}
                     </span>
@@ -483,7 +532,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
 
                 <UIcon
                   name="i-lucide-chevron-right"
-                  class="size-4 shrink-0 opacity-50 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:opacity-90"
+                  class="size-4 shrink-0 opacity-60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:opacity-100"
                 />
               </a>
             </nav>
@@ -499,7 +548,6 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
             <footer
               v-if="card.footerText"
               class="redirector-footer mt-7 text-center text-xs"
-              :class="theme.footerClass"
             >
               {{ card.footerText }}
             </footer>
@@ -509,4 +557,68 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.redirector-title {
+  color: var(--rc-title);
+}
+
+.redirector-subtitle {
+  color: var(--rc-sub);
+}
+
+.redirector-bio {
+  color: var(--rc-bio);
+}
+
+.redirector-footer {
+  color: var(--rc-footer);
+}
+
+.rc-badge {
+  background: var(--rc-badge-bg);
+  color: var(--rc-badge-text);
+  border: 1px solid var(--rc-badge-border);
+}
+
+.rc-social-btn {
+  background: var(--rc-social-bg);
+  color: var(--rc-social-text);
+  border: 1px solid var(--rc-social-border);
+}
+
+.rc-social-btn:hover {
+  background: var(--rc-social-hover);
+}
+
+.rc-link-btn {
+  background: var(--rc-link-bg);
+  color: var(--rc-link-text);
+  border: 1px solid var(--rc-link-border);
+}
+
+.rc-link-btn:hover {
+  background: var(--rc-link-hover);
+}
+
+.rc-link-btn .rc-link-icon {
+  background: var(--rc-muted);
+}
+
+.rc-link-btn.is-highlight {
+  background: var(--rc-hl-bg);
+  color: var(--rc-hl-text);
+  border: 1px solid var(--rc-hl-border);
+  box-shadow: var(--rc-hl-shadow);
+}
+
+.rc-link-btn.is-highlight:hover {
+  background: var(--rc-hl-hover);
+}
+
+.rc-link-btn.is-highlight .rc-link-icon {
+  background: rgba(255, 255, 255, 0.18);
+}
+</style>
+
 
