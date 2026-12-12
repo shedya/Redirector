@@ -1,0 +1,653 @@
+<script setup lang="ts">
+import type { FormSubmitEvent } from '@nuxt/ui'
+import * as z from 'zod'
+import type { RedirectStatus } from '~~/shared/schemas/common'
+import type { DomainAnalytics } from '~~/shared/schemas/domain'
+import {
+  systemSettingsInputSchema,
+  type SystemSettingsRecord,
+} from '~~/shared/schemas/settings'
+import {
+  createDefaultDomainAnalytics,
+  listEnabledAnalyticsProviders,
+  resolveDomainAnalytics,
+  type AnalyticsProviderId,
+} from '~~/shared/utils/analytics'
+import { extractErrorMessage } from '~/composables/useAdminState'
+
+definePageMeta({ layout: 'admin' })
+useHead({ title: '系统设置 · Redirector' })
+
+const toast = useToast()
+const {
+  domains,
+  activeDomain,
+  refreshAuthSession,
+} = useAdminState()
+
+interface EffectiveAuthInfo {
+  configured: boolean
+  source: 'env' | 'd1' | 'unconfigured'
+  teamDomain: string
+  audCount: number
+  needsAccessSetup: boolean
+  detectedFromSession: {
+    teamDomain: string
+    aud: string
+  } | null
+}
+
+interface SettingsResponse {
+  settings: SystemSettingsRecord
+  effectiveAuth: EffectiveAuthInfo
+}
+
+const loading = ref(false)
+const saving = ref(false)
+const updatedAt = ref<string | null>(null)
+const updatedBy = ref<string | null>(null)
+const effectiveAuth = ref<EffectiveAuthInfo | null>(null)
+const selectedBuildDomain = ref('')
+
+const formSchema = systemSettingsInputSchema
+type FormSchema = z.output<typeof formSchema>
+
+const formState = reactive<{
+  cfAccessTeamDomain: string
+  cfAccessAud: string
+  defaultRedirectStatus: RedirectStatus
+  defaultCacheMaxAgeSeconds: number
+  defaultAnalytics: DomainAnalytics
+  cfAccountId: string
+  cfD1DatabaseId: string
+  d1DatabaseName: string
+}>({
+  cfAccessTeamDomain: '',
+  cfAccessAud: '',
+  defaultRedirectStatus: 302,
+  defaultCacheMaxAgeSeconds: 60,
+  defaultAnalytics: createDefaultDomainAnalytics(),
+  cfAccountId: '',
+  cfD1DatabaseId: '',
+  d1DatabaseName: 'redirector-db',
+})
+
+const POSTHOG_CLOUD_PRESETS = [
+  { label: 'US Cloud', host: 'https://us.i.posthog.com' },
+  { label: 'EU Cloud', host: 'https://eu.i.posthog.com' },
+] as const
+
+const statusItems = [
+  { label: '302 临时跳转（推荐）', value: 302 },
+  { label: '301 永久跳转（浏览器强缓存）', value: 301 },
+  { label: '307 临时跳转（保留 HTTP 方法）', value: 307 },
+  { label: '308 永久跳转（保留 HTTP 方法）', value: 308 },
+]
+
+const enabledDefaultProviders = computed(() => {
+  return listEnabledAnalyticsProviders(formState.defaultAnalytics)
+})
+
+const buildDomainOptions = computed(() => {
+  return domains.value.map(d => ({
+    label: d.workerName ? `${d.domain} (${d.workerName})` : d.domain,
+    value: d.domain,
+  }))
+})
+
+watch(
+  [domains, activeDomain],
+  () => {
+    if (!selectedBuildDomain.value) {
+      selectedBuildDomain.value = activeDomain.value || domains.value[0]?.domain || 'go.example.com'
+    }
+  },
+  { immediate: true },
+)
+
+const selectedBuildDomainRecord = computed(() => {
+  return domains.value.find(d => d.domain === selectedBuildDomain.value) ?? null
+})
+
+const minimalBuildVarsText = computed(() => {
+  const targetDomain = selectedBuildDomain.value || 'go.example.com'
+  const lines = [
+    `SITE_DOMAIN=${targetDomain}`,
+    'CF_API_TOKEN=<你的 Cloudflare API Token（D1 Read；带 Account/D1 List 权限可免填下方 ID）>',
+  ]
+  if (formState.cfAccountId.trim()) {
+    lines.push(`# 可选（多账号或最小权限 Token 时补充）: CF_ACCOUNT_ID=${formState.cfAccountId.trim()}`)
+  }
+  if (formState.cfD1DatabaseId.trim()) {
+    lines.push(`# 可选（未写入 wrangler.jsonc 时补充）: CF_D1_DATABASE_ID=${formState.cfD1DatabaseId.trim()}`)
+  }
+  if (formState.d1DatabaseName.trim() && formState.d1DatabaseName.trim() !== 'redirector-db') {
+    lines.push(`# 可选（非默认库名时补充）: CF_D1_DATABASE_NAME=${formState.d1DatabaseName.trim()}`)
+  }
+  return lines.join('\n')
+})
+
+function analyticsBadgeColor(id: AnalyticsProviderId): 'warning' | 'primary' | 'info' | 'secondary' | 'success' | 'neutral' {
+  switch (id) {
+    case 'cloudflare':
+      return 'warning'
+    case 'posthog':
+      return 'primary'
+    case 'umami':
+      return 'info'
+    case 'plausible':
+      return 'secondary'
+    case 'ga4':
+      return 'success'
+    case 'customBeacon':
+      return 'neutral'
+  }
+}
+
+function setPosthogHost(host: string) {
+  formState.defaultAnalytics.posthog.apiHost = host
+}
+
+function applyDetectedZeroTrust() {
+  const detected = effectiveAuth.value?.detectedFromSession
+  if (!detected) return
+  formState.cfAccessTeamDomain = detected.teamDomain
+  formState.cfAccessAud = detected.aud
+  toast.add({
+    title: '已填入当前 Zero Trust 会话参数',
+    description: '请点击「保存系统设置」写入 D1 并锁定鉴权。',
+    color: 'info',
+  })
+}
+
+async function copyText(text: string, label: string) {
+  if (!import.meta.client) return
+  await navigator.clipboard.writeText(text)
+  toast.add({ title: `已复制 ${label}`, color: 'success', duration: 2000 })
+}
+
+function formatTime(iso?: string | null): string {
+  if (!iso) return '尚未保存（使用内置默认值）'
+  return new Date(iso).toLocaleString('zh-CN', { hour12: false })
+}
+
+async function loadSettings() {
+  loading.value = true
+  try {
+    const res = await $fetch<SettingsResponse>('/api/settings')
+    const s = res.settings
+    Object.assign(formState, {
+      cfAccessTeamDomain: s.cfAccessTeamDomain || '',
+      cfAccessAud: s.cfAccessAud || '',
+      defaultRedirectStatus: s.defaultRedirectStatus,
+      defaultCacheMaxAgeSeconds: s.defaultCacheMaxAgeSeconds,
+      defaultAnalytics: resolveDomainAnalytics(s.defaultAnalytics),
+      cfAccountId: s.cfAccountId || '',
+      cfD1DatabaseId: s.cfD1DatabaseId || '',
+      d1DatabaseName: s.d1DatabaseName || 'redirector-db',
+    })
+    updatedAt.value = s.updatedAt
+    updatedBy.value = s.updatedBy
+    effectiveAuth.value = res.effectiveAuth
+  }
+  catch (err) {
+    toast.add({
+      title: '加载系统设置失败',
+      description: extractErrorMessage(err),
+      color: 'error',
+    })
+  }
+  finally {
+    loading.value = false
+  }
+}
+
+async function onSubmit(event: FormSubmitEvent<FormSchema>) {
+  saving.value = true
+  try {
+    const res = await $fetch<SettingsResponse & { ok: boolean }>('/api/settings', {
+      method: 'PUT',
+      body: event.data,
+    })
+    updatedAt.value = res.settings.updatedAt
+    updatedBy.value = res.settings.updatedBy
+    effectiveAuth.value = res.effectiveAuth
+    await refreshAuthSession()
+    toast.add({
+      title: '系统设置已保存到 D1',
+      description: res.effectiveAuth.source === 'env'
+        ? '已保存（当前 Zero Trust 由环境变量优先覆盖）'
+        : '配置已实时生效，无需修改环境变量或重新部署后台。',
+      color: 'success',
+      icon: 'i-lucide-check-circle',
+    })
+  }
+  catch (err) {
+    toast.add({
+      title: '保存系统设置失败',
+      description: extractErrorMessage(err),
+      color: 'error',
+    })
+  }
+  finally {
+    saving.value = false
+  }
+}
+
+onMounted(() => {
+  loadSettings()
+})
+</script>
+
+<template>
+  <UDashboardPanel id="admin-settings">
+    <template #header>
+      <UDashboardNavbar title="系统设置">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <div class="flex items-center gap-2">
+            <UButton
+              icon="i-lucide-refresh-cw"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              :loading="loading"
+              @click="loadSettings"
+            />
+            <UButton
+              type="submit"
+              form="system-settings-form"
+              label="保存系统设置"
+              icon="i-lucide-save"
+              color="primary"
+              size="sm"
+              :loading="saving"
+            />
+          </div>
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <div class="mx-auto max-w-5xl space-y-6 p-6">
+        <UAlert
+          color="primary"
+          variant="subtle"
+          icon="i-lucide-sliders-horizontal"
+          title="后台集中配置 · 极简环境变量部署"
+          description="管理后台 Worker 无需必填任何环境变量：Zero Trust Access、全局默认状态码、缓存策略与 6 平台统计均持久化在私有 D1 中；公开域名构建使用 pnpm run build:site，仅需 SITE_DOMAIN 与 CF_API_TOKEN。"
+        />
+
+        <UForm
+          id="system-settings-form"
+          :schema="formSchema"
+          :state="formState"
+          class="space-y-6"
+          @submit="onSubmit"
+        >
+          <!-- 1. Zero Trust Access Settings -->
+          <section class="space-y-4 rounded-2xl border border-default bg-elevated p-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="flex items-center gap-2 text-base font-semibold text-highlighted">
+                  <UIcon name="i-lucide-shield-check" class="size-4.5 text-primary" />
+                  Cloudflare Zero Trust Access 鉴权
+                </h2>
+                <p class="mt-1 text-xs text-muted">
+                  直接在此配置并锁定 Team Domain 与 Application AUD Tag，无需设置 <code class="font-mono">CF_ACCESS_TEAM_DOMAIN</code> / <code class="font-mono">CF_ACCESS_AUD</code> 环境变量。环境变量仅作紧急覆盖兜底。
+                </p>
+              </div>
+              <UBadge
+                v-if="effectiveAuth"
+                :color="effectiveAuth.source === 'd1' ? 'success' : effectiveAuth.source === 'env' ? 'info' : 'warning'"
+                variant="subtle"
+                size="sm"
+                :label="effectiveAuth.source === 'd1' ? '后台 D1 已锁定' : effectiveAuth.source === 'env' ? '环境变量优先覆盖中' : '首次待绑定'"
+              />
+            </div>
+
+            <UAlert
+              v-if="effectiveAuth?.detectedFromSession && effectiveAuth.source === 'unconfigured'"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-sparkles"
+              title="已自动识别到当前 Cloudflare Zero Trust Access 会话"
+              :description="`检测到 Team Domain: ${effectiveAuth.detectedFromSession.teamDomain}，AUD: ${effectiveAuth.detectedFromSession.aud}。点击下方按钮填入并保存即可永久锁定，防止其他团队令牌访问。`"
+            >
+              <template #actions>
+                <UButton
+                  type="button"
+                  label="一键填入当前会话"
+                  icon="i-lucide-wand-2"
+                  color="warning"
+                  size="xs"
+                  @click="applyDetectedZeroTrust"
+                />
+              </template>
+            </UAlert>
+
+            <UAlert
+              v-else-if="effectiveAuth?.source === 'env'"
+              color="info"
+              variant="subtle"
+              icon="i-lucide-info"
+              title="当前由 Worker 环境变量接管 Zero Trust 配置"
+              :description="`当前生效：${effectiveAuth.teamDomain}（${effectiveAuth.audCount} 个 AUD）。若希望改由本页后台管理，请删除 Worker 运行时中的 CF_ACCESS_TEAM_DOMAIN 与 CF_ACCESS_AUD 环境变量。`"
+            />
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField
+                name="cfAccessTeamDomain"
+                label="Zero Trust Team Domain"
+                hint="后台管理 · 免环境变量"
+                description="例如 my-team.cloudflareaccess.com（自动去除 https:// 前缀）"
+              >
+                <UInput
+                  v-model="formState.cfAccessTeamDomain"
+                  placeholder="my-team.cloudflareaccess.com"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+
+              <UFormField
+                name="cfAccessAud"
+                label="Application Audience (AUD) Tag"
+                hint="支持逗号分隔多个"
+                description="在 Cloudflare Zero Trust → Access → Applications 对应应用中复制。"
+              >
+                <UInput
+                  v-model="formState.cfAccessAud"
+                  placeholder="a1b2c3d4e5f6..."
+                  class="w-full font-mono"
+                />
+              </UFormField>
+            </div>
+          </section>
+
+          <!-- 2. Global Default Policies & Multi-Provider Analytics -->
+          <section class="space-y-4 rounded-2xl border border-default bg-elevated p-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="flex items-center gap-2 text-base font-semibold text-highlighted">
+                  <UIcon name="i-lucide-bar-chart-3" class="size-4.5 text-primary" />
+                  全局默认策略与多平台统计（0 Worker 额度）
+                </h2>
+                <p class="mt-1 text-xs text-muted">
+                  在此配置一次后，所有域名自动继承以下默认状态码、缓存时长与统计平台；单域名在「域名与 Hook」中单独填写某项时仅覆盖该项。
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <UBadge
+                  v-for="provider in enabledDefaultProviders"
+                  :key="provider.id"
+                  :color="analyticsBadgeColor(provider.id)"
+                  variant="soft"
+                  size="xs"
+                  :label="provider.label"
+                />
+                <UBadge
+                  v-if="enabledDefaultProviders.length === 0"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                  label="全局统计未配置"
+                />
+              </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField
+                name="defaultRedirectStatus"
+                label="全局默认跳转状态码"
+                description="新建域名默认沿用此状态码（支持 301 / 302 / 307 / 308）。"
+              >
+                <USelect
+                  v-model="formState.defaultRedirectStatus"
+                  :items="statusItems"
+                  value-key="value"
+                  label-key="label"
+                  class="w-full"
+                />
+              </UFormField>
+
+              <UFormField
+                name="defaultCacheMaxAgeSeconds"
+                label="全局默认静态缓存 (秒)"
+                description="聚合卡片页与统计页默认 Cache-Control max-age。"
+              >
+                <UInput
+                  v-model.number="formState.defaultCacheMaxAgeSeconds"
+                  type="number"
+                  :min="0"
+                  :max="86400"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+            </div>
+
+            <div class="grid gap-3 md:grid-cols-2">
+              <!-- Cloudflare Web Analytics -->
+              <div class="rounded-xl border border-muted bg-default p-3.5">
+                <UFormField
+                  name="defaultAnalytics.cloudflare.token"
+                  label="Cloudflare Web Analytics Token"
+                  hint="原生 Beacon"
+                >
+                  <UInput
+                    v-model="formState.defaultAnalytics.cloudflare.token"
+                    placeholder="32 位十六进制 token"
+                    class="w-full font-mono"
+                  />
+                </UFormField>
+              </div>
+
+              <!-- GA4 -->
+              <div class="rounded-xl border border-muted bg-default p-3.5">
+                <UFormField
+                  name="defaultAnalytics.ga4.measurementId"
+                  label="Google Analytics 4 (GA4)"
+                  hint="G-XXXXXXXXXX"
+                >
+                  <UInput
+                    v-model="formState.defaultAnalytics.ga4.measurementId"
+                    placeholder="G-XXXXXXXXXX"
+                    class="w-full font-mono"
+                  />
+                </UFormField>
+              </div>
+
+              <!-- PostHog -->
+              <div class="space-y-2.5 rounded-xl border border-muted bg-default p-3.5 md:col-span-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs font-medium text-highlighted">PostHog（零 SDK 直连 /i/v0/e/ 匿名 Beacon）</span>
+                  <div class="flex items-center gap-1.5">
+                    <UButton
+                      v-for="preset in POSTHOG_CLOUD_PRESETS"
+                      :key="preset.host"
+                      type="button"
+                      size="xs"
+                      :label="preset.label"
+                      :color="formState.defaultAnalytics.posthog.apiHost === preset.host ? 'primary' : 'neutral'"
+                      :variant="formState.defaultAnalytics.posthog.apiHost === preset.host ? 'soft' : 'outline'"
+                      @click="setPosthogHost(preset.host)"
+                    />
+                  </div>
+                </div>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <UFormField name="defaultAnalytics.posthog.apiKey" label="Project API Key">
+                    <UInput
+                      v-model="formState.defaultAnalytics.posthog.apiKey"
+                      placeholder="phc_xxxxxxxxxxxxxxxx"
+                      class="w-full font-mono"
+                    />
+                  </UFormField>
+                  <UFormField name="defaultAnalytics.posthog.apiHost" label="API Host">
+                    <UInput
+                      v-model="formState.defaultAnalytics.posthog.apiHost"
+                      placeholder="https://us.i.posthog.com"
+                      class="w-full font-mono"
+                    />
+                  </UFormField>
+                </div>
+              </div>
+
+              <!-- Umami -->
+              <div class="space-y-2.5 rounded-xl border border-muted bg-default p-3.5">
+                <UFormField name="defaultAnalytics.umami.websiteId" label="Umami Website ID">
+                  <UInput
+                    v-model="formState.defaultAnalytics.umami.websiteId"
+                    placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                    class="w-full font-mono"
+                  />
+                </UFormField>
+                <UFormField name="defaultAnalytics.umami.scriptUrl" label="Umami Script URL">
+                  <UInput
+                    v-model="formState.defaultAnalytics.umami.scriptUrl"
+                    placeholder="https://cloud.umami.is/script.js"
+                    class="w-full font-mono"
+                  />
+                </UFormField>
+              </div>
+
+              <!-- Plausible -->
+              <div class="space-y-2.5 rounded-xl border border-muted bg-default p-3.5">
+                <UFormField name="defaultAnalytics.plausible.domain" label="Plausible Domain">
+                  <UInput
+                    v-model="formState.defaultAnalytics.plausible.domain"
+                    placeholder="go.example.com"
+                    class="w-full font-mono"
+                  />
+                </UFormField>
+                <UFormField name="defaultAnalytics.plausible.scriptUrl" label="Plausible Script URL">
+                  <UInput
+                    v-model="formState.defaultAnalytics.plausible.scriptUrl"
+                    placeholder="https://plausible.io/js/script.js"
+                    class="w-full font-mono"
+                  />
+                </UFormField>
+              </div>
+
+              <!-- Custom Beacon -->
+              <div class="rounded-xl border border-muted bg-default p-3.5 md:col-span-2">
+                <UFormField
+                  name="defaultAnalytics.customBeacon.endpointUrl"
+                  label="自定义 Beacon Webhook URL"
+                  hint="sendBeacon JSON POST"
+                  description="兼容 Matomo / Rybbit / Tinybird 或自建采集端点，0 Worker 额度消耗。"
+                >
+                  <UInput
+                    v-model="formState.defaultAnalytics.customBeacon.endpointUrl"
+                    placeholder="https://analytics.example.com/collect"
+                    class="w-full font-mono"
+                  />
+                </UFormField>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. Minimal Build Env Generator for Public Static Workers -->
+          <section class="space-y-4 rounded-2xl border border-default bg-elevated p-5">
+            <div>
+              <h2 class="flex items-center gap-2 text-base font-semibold text-highlighted">
+                <UIcon name="i-lucide-terminal" class="size-4.5 text-primary" />
+                公开域名极简构建配置（从 6+ 个环境变量减至仅 2 个）
+              </h2>
+              <p class="mt-1 text-xs text-muted">
+                公开域名构建时自动从后台读取 Worker 名称与统计配置，并可从 <code class="font-mono">wrangler.jsonc</code> 与 API Token 自动发现 Account ID / D1 数据库 ID。以下非敏感 ID 仅作备注与命令生成辅助，全部可选。
+              </p>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-3">
+              <UFormField name="cfAccountId" label="CF Account ID" hint="可选备注">
+                <UInput
+                  v-model="formState.cfAccountId"
+                  placeholder="留空则构建自动发现"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+
+              <UFormField name="cfD1DatabaseId" label="D1 Database ID" hint="可选备注">
+                <UInput
+                  v-model="formState.cfD1DatabaseId"
+                  placeholder="留空则读取 wrangler.jsonc / 自动发现"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+
+              <UFormField name="d1DatabaseName" label="D1 数据库名称" hint="默认 redirector-db">
+                <UInput
+                  v-model="formState.d1DatabaseName"
+                  placeholder="redirector-db"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+            </div>
+
+            <div class="space-y-3 rounded-xl border border-muted bg-default p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-medium text-highlighted">选择公开域名生成构建配置：</span>
+                  <USelect
+                    v-if="buildDomainOptions.length > 0"
+                    v-model="selectedBuildDomain"
+                    :items="buildDomainOptions"
+                    value-key="value"
+                    label-key="label"
+                    size="xs"
+                    class="w-56 font-mono"
+                  />
+                </div>
+                <UButton
+                  type="button"
+                  label="复制环境变量"
+                  icon="i-lucide-copy"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  @click="copyText(minimalBuildVarsText, '公开域名构建环境变量')"
+                />
+              </div>
+
+              <div class="grid gap-2 text-xs sm:grid-cols-2">
+                <div class="rounded-lg border border-muted bg-elevated px-3 py-2">
+                  <span class="text-muted">Build command：</span>
+                  <code class="font-mono font-semibold text-highlighted">pnpm run build:site</code>
+                </div>
+                <div class="rounded-lg border border-muted bg-elevated px-3 py-2">
+                  <span class="text-muted">Deploy command：</span>
+                  <code class="font-mono font-semibold text-highlighted">npx wrangler deploy</code>
+                </div>
+              </div>
+
+              <pre class="overflow-x-auto rounded-lg border border-muted bg-elevated p-3 font-mono text-xs leading-relaxed text-default">{{ minimalBuildVarsText }}</pre>
+
+              <p class="text-[11px] text-muted">
+                Worker 名称自动读取你在「域名与 Hook」中为
+                <code class="font-mono text-highlighted">{{ selectedBuildDomain }}</code>
+                填写的 Worker 项目名称（当前：
+                <code class="font-mono text-highlighted">{{ selectedBuildDomainRecord?.workerName || '未填则沿用 wrangler.jsonc' }}</code>
+                ），无需再配 <code class="font-mono">WORKER_NAME</code> 或 <code class="font-mono">ENABLE_ADMIN</code>。
+              </p>
+            </div>
+          </section>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p class="text-xs text-muted">
+              最近保存：{{ formatTime(updatedAt) }}
+              <span v-if="updatedBy"> · 操作人：{{ updatedBy }}</span>
+            </p>
+            <UButton
+              type="submit"
+              label="保存系统设置"
+              icon="i-lucide-save"
+              color="primary"
+              :loading="saving"
+            />
+          </div>
+        </UForm>
+      </div>
+    </template>
+  </UDashboardPanel>
+</template>

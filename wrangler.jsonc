@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "redirector",
+  "compatibility_date": "2026-12-11",
+  "observability": {
+    "enabled": true
+  },
+  // Cloudflare D1 database storing multi-domain configs, redirect rules, and card definitions.
+  // Create once via: npx wrangler d1 create redirector-db
+  // Replace database_id below OR set CF_D1_DATABASE_ID in Cloudflare Workers Builds env vars.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "redirector-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Preserve any runtime vars/secrets configured in Cloudflare Dashboard across deployments.
+  // Zero Trust Access (CF_ACCESS_TEAM_DOMAIN / CF_ACCESS_AUD) can now be configured directly
+  // in Admin UI -> System Settings (stored in D1) with zero required runtime env vars.
+  "keep_vars": true,
+  "vars": {
+    "ENABLE_ADMIN": "true"
+  }
+}

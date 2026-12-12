@@ -1,0 +1,21 @@
+# ==============================================================================
+# Optional local overrides for `wrangler dev` / `nuxt dev`
+# Local development works OUT OF THE BOX with ZERO `.dev.vars` required!
+# Copy to `.dev.vars` only if you want to override defaults below.
+# ==============================================================================
+
+# Optional: override local dev bypass email (localhost auto-enables dev mode when Zero Trust is unconfigured)
+# AUTH_BYPASS_DEV=true
+# AUTH_BYPASS_DEV_EMAIL=dev@localhost
+
+# Optional emergency override for Cloudflare Zero Trust Access
+# (Recommended: configure & 1-click lock in Admin UI -> /admin/settings instead of env vars)
+# CF_ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
+# CF_ACCESS_AUD=your-access-application-aud-tag
+
+# Optional default domain selected on first Admin visit
+# SITE_DOMAIN=demo.example.com
+
+# Optional fallback JSON mapping domain -> Workers Builds Deploy Hook URL
+# (Deploy Hook URLs are managed privately per domain in Admin UI -> D1)
+# DEPLOY_HOOKS_JSON={"demo.example.com":"https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/..."}

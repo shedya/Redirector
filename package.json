@@ -1,0 +1,44 @@
+{
+  "name": "redirector",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "postinstall": "nuxt prepare",
+    "dev": "nuxt dev",
+    "sync:d1": "tsx scripts/sync-d1.ts",
+    "build": "pnpm run sync:d1 && nuxt build",
+    "build:site": "ENABLE_ADMIN=false pnpm run build",
+    "build:ci": "pnpm run sync:d1 && nuxt build",
+    "preview": "pnpm run build && wrangler dev",
+    "preview:site": "ENABLE_ADMIN=false pnpm run preview",
+    "deploy": "pnpm run build && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply redirector-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply redirector-db --remote",
+    "cf-typegen": "wrangler types",
+    "typecheck": "nuxt typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@iconify-json/lucide": "^1.2.165",
+    "@iconify-json/simple-icons": "^1.2.106",
+    "@nuxt/ui": "^4.13.2",
+    "h3": "^1.15.11",
+    "nuxt": "^4.7.1",
+    "tailwindcss": "^4.3.5",
+    "vue": "^3.5.0",
+    "vue-router": "^4.5.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261209.1",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.1",
+    "wrangler": "^4.173.1"
+  }
+}
