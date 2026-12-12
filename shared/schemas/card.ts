@@ -22,8 +22,72 @@ export const cardThemePresetSchema = z.enum([
 export const cardButtonStyleSchema = z.enum(['rounded', 'pill', 'sharp'])
 export const cardLayoutSchema = z.enum(['centered', 'compact'])
 export const cardRenderModeSchema = z.enum(['standard', 'json-render'])
+export const cardBackgroundTypeSchema = z.enum(['preset', 'solid', 'gradient', 'image'])
+export const cardBackgroundPatternSchema = z.enum(['none', 'dots', 'grid', 'mesh'])
+export const cardSurfaceStyleSchema = z.enum(['default', 'solid', 'glass', 'outline', 'frameless'])
+export const cardMaxWidthSchema = z.enum(['sm', 'md', 'lg', 'xl'])
+export const cardRadiusSchema = z.enum(['sm', 'md', 'lg', 'xl'])
+export const cardShadowSchema = z.enum(['none', 'sm', 'md', 'lg'])
+export const cardBannerHeightSchema = z.enum(['sm', 'md', 'lg'])
+export const cardAvatarShapeSchema = z.enum(['circle', 'rounded', 'square'])
+export const cardFontFamilySchema = z.enum(['sans', 'serif', 'mono'])
+export const cardTextAlignSchema = z.enum(['center', 'left'])
+export const cardButtonHoverSchema = z.enum(['lift', 'scale', 'glow', 'none'])
 
 export const socialPlatformSchema = z.enum(CARD_SOCIAL_PLATFORMS)
+
+const optionalHexColorSchema = z
+  .string()
+  .trim()
+  .refine(v => v === '' || /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v), {
+    message: '颜色值需为十六进制格式，如 #6366f1',
+  })
+  .transform(v => (v === '' ? undefined : v))
+  .optional()
+
+const optionalSafeGradientSchema = z
+  .string()
+  .trim()
+  .max(300, '渐变 CSS 最长 300 字符')
+  .refine((v) => {
+    if (!v) return true
+    if (/[;{}<>]|url\s*\(/i.test(v)) return false
+    return /^(?:linear|radial|conic)-gradient\(.+\)$/i.test(v)
+  }, {
+    message: '仅支持合法的 linear-gradient / radial-gradient / conic-gradient 表达式',
+  })
+  .transform(v => (v === '' ? undefined : v))
+  .optional()
+
+const optionalSafeAssetImageUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((val) => {
+    if (!val) return true
+    if (val.startsWith('/')) {
+      return !val.startsWith('//') && !/\s/.test(val)
+    }
+    try {
+      const parsed = new URL(val)
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+    }
+    catch {
+      return false
+    }
+  }, {
+    message: '图片地址仅支持 https://、http:// 或站内路径',
+  })
+  .transform(v => (v === '' ? undefined : v))
+  .optional()
+
+export function sanitizeCardCustomCss(raw?: string): string {
+  if (!raw?.trim()) return ''
+  return raw
+    .replace(/<\/style/gi, '')
+    .replace(/@import\b[^;]*;?/gi, '')
+    .trim()
+}
 
 export const cardJsonSpecSchema = z
   .unknown()
@@ -82,17 +146,39 @@ export const cardLinkItemSchema = z.object({
 
 export const cardThemeSchema = z.object({
   preset: cardThemePresetSchema.default('minimal'),
-  accentColor: z
-    .string()
-    .trim()
-    .refine(v => v === '' || /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v), {
-      message: '主题色需为十六进制颜色值，如 #6366f1',
-    })
-    .transform(v => (v === '' ? undefined : v))
-    .optional(),
+  accentColor: optionalHexColorSchema,
   buttonStyle: cardButtonStyleSchema.default('rounded'),
   layout: cardLayoutSchema.default('centered'),
+  // Background customization
+  backgroundType: cardBackgroundTypeSchema.optional().default('preset'),
+  backgroundColor: optionalHexColorSchema,
+  backgroundGradient: optionalSafeGradientSchema,
+  backgroundImageUrl: optionalSafeAssetImageUrlSchema,
+  backgroundOverlayOpacity: z.number().int().min(0).max(90).optional().default(35),
+  backgroundBlur: z.number().int().min(0).max(24).optional().default(0),
+  backgroundPattern: cardBackgroundPatternSchema.optional().default('none'),
+  // Card surface & geometry
+  surfaceStyle: cardSurfaceStyleSchema.optional().default('default'),
+  cardMaxWidth: cardMaxWidthSchema.optional().default('md'),
+  cardRadius: cardRadiusSchema.optional().default('lg'),
+  shadow: cardShadowSchema.optional().default('md'),
+  // Banner & avatar
+  bannerImageUrl: optionalSafeAssetImageUrlSchema,
+  bannerHeight: cardBannerHeightSchema.optional().default('md'),
+  avatarShape: cardAvatarShapeSchema.optional().default('circle'),
+  // Typography & interaction
+  fontFamily: cardFontFamilySchema.optional().default('sans'),
+  textAlign: cardTextAlignSchema.optional().default('center'),
+  buttonHoverEffect: cardButtonHoverSchema.optional().default('lift'),
+  // Power-user custom CSS
+  customCss: z.string().max(4000, '自定义 CSS 最多 4,000 字符').optional().default('').transform(sanitizeCardCustomCss),
 })
+
+export type CardTheme = z.infer<typeof cardThemeSchema>
+
+export function createDefaultCardTheme(preset: z.infer<typeof cardThemePresetSchema> = 'glass'): CardTheme {
+  return cardThemeSchema.parse({ preset })
+}
 
 export const cardSeoSchema = z.object({
   metaTitle: z.string().trim().max(80).optional().default(''),
@@ -114,11 +200,7 @@ export const cardBaseObjectSchema = z.object({
   bio: z.string().trim().max(400).optional().default(''),
   avatarUrl: optionalSafeUrlSchema,
   badge: z.string().trim().max(32).optional().default(''),
-  theme: cardThemeSchema.default({
-    preset: 'minimal',
-    buttonStyle: 'rounded',
-    layout: 'centered',
-  }),
+  theme: cardThemeSchema.default(() => createDefaultCardTheme('minimal')),
   socials: z.array(cardSocialItemSchema).max(12).default([]),
   links: z.array(cardLinkItemSchema).max(50).default([]),
   jsonSpec: cardJsonSpecSchema.optional(),
@@ -157,6 +239,17 @@ export const cardConfigSchema = cardBaseObjectSchema.extend({
 export type CardThemePreset = z.infer<typeof cardThemePresetSchema>
 export type CardButtonStyle = z.infer<typeof cardButtonStyleSchema>
 export type CardRenderMode = z.infer<typeof cardRenderModeSchema>
+export type CardBackgroundType = z.infer<typeof cardBackgroundTypeSchema>
+export type CardBackgroundPattern = z.infer<typeof cardBackgroundPatternSchema>
+export type CardSurfaceStyle = z.infer<typeof cardSurfaceStyleSchema>
+export type CardMaxWidth = z.infer<typeof cardMaxWidthSchema>
+export type CardRadius = z.infer<typeof cardRadiusSchema>
+export type CardShadow = z.infer<typeof cardShadowSchema>
+export type CardBannerHeight = z.infer<typeof cardBannerHeightSchema>
+export type CardAvatarShape = z.infer<typeof cardAvatarShapeSchema>
+export type CardFontFamily = z.infer<typeof cardFontFamilySchema>
+export type CardTextAlign = z.infer<typeof cardTextAlignSchema>
+export type CardButtonHover = z.infer<typeof cardButtonHoverSchema>
 export type SocialPlatform = z.infer<typeof socialPlatformSchema>
 export type CardSocialItem = z.infer<typeof cardSocialItemSchema>
 export type CardLinkItem = z.infer<typeof cardLinkItemSchema>

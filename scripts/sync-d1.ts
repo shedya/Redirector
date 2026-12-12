@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { CARD_JSON_PRESETS } from '../shared/json-render/card-catalog'
-import { cardConfigSchema, type CardConfig } from '../shared/schemas/card'
+import { cardConfigSchema, createDefaultCardTheme, type CardConfig } from '../shared/schemas/card'
 import { normalizeDomain } from '../shared/schemas/common'
 import {
   createDefaultDomainCustomPages,
@@ -185,11 +185,7 @@ function createDemoSnapshot(domain: string): BuildSnapshot {
         subtitle: `@${domain}`,
         bio: '基于 Cloudflare Workers 静态边缘网络与 D1 驱动的极速短链与社媒聚合名片。',
         badge: 'Official',
-        theme: {
-          preset: 'glass',
-          buttonStyle: 'rounded',
-          layout: 'centered',
-        },
+        theme: createDefaultCardTheme('glass'),
         socials: [
           { platform: 'github', url: 'https://github.com/shedya/Redirector', label: 'GitHub' },
           { platform: 'x', url: 'https://x.com', label: 'X' },
@@ -248,11 +244,7 @@ function createDemoSnapshot(domain: string): BuildSnapshot {
         subtitle: `@${domain}`,
         bio: '由 @json-render/vue 受控 Catalog 驱动的 Bento 自由布局示例，构建时纯静态预渲染。',
         badge: 'json-render',
-        theme: {
-          preset: 'midnight',
-          buttonStyle: 'rounded',
-          layout: 'centered',
-        },
+        theme: createDefaultCardTheme('midnight'),
         socials: [],
         links: [],
         jsonSpec: CARD_JSON_PRESETS[0]!.build({

@@ -154,3 +154,162 @@ export const COMMON_LINK_ICONS = [
   { label: 'Telegram', value: 'i-simple-icons-telegram' },
   { label: 'Discord', value: 'i-simple-icons-discord' },
 ] as const
+
+export const CARD_GRADIENT_PRESETS = [
+  {
+    id: 'aurora',
+    label: '极光靛蓝',
+    css: 'linear-gradient(135deg, #e0e7ff 0%, #f5f3ff 45%, #e0f2fe 100%)',
+  },
+  {
+    id: 'midnight-violet',
+    label: '暗夜紫雾',
+    css: 'linear-gradient(135deg, #09090b 0%, #1e1b4b 50%, #312e81 100%)',
+  },
+  {
+    id: 'warm-peach',
+    label: '落日蜜桃',
+    css: 'linear-gradient(135deg, #fef3c7 0%, #ffedd5 50%, #ffe4e6 100%)',
+  },
+  {
+    id: 'emerald-dusk',
+    label: '深林青翠',
+    css: 'linear-gradient(160deg, #022c22 0%, #0f766e 55%, #09090b 100%)',
+  },
+  {
+    id: 'ocean-deep',
+    label: '深海极夜',
+    css: 'linear-gradient(135deg, #0c4a6e 0%, #0f172a 55%, #1e1b4b 100%)',
+  },
+  {
+    id: 'obsidian-gold',
+    label: '黑金流光',
+    css: 'linear-gradient(135deg, #09090b 0%, #1c1917 55%, #451a03 100%)',
+  },
+  {
+    id: 'soft-rose',
+    label: '柔粉晨雾',
+    css: 'linear-gradient(135deg, #fdf2f8 0%, #f5f3ff 50%, #ecfeff 100%)',
+  },
+  {
+    id: 'cyber-mint',
+    label: '赛博青蓝',
+    css: 'linear-gradient(135deg, #020617 0%, #083344 50%, #134e4a 100%)',
+  },
+] as const
+
+export const CARD_MAX_WIDTH_PX = {
+  sm: '420px',
+  md: '500px',
+  lg: '620px',
+  xl: '760px',
+} as const
+
+export const CARD_RADIUS_PX = {
+  sm: '12px',
+  md: '20px',
+  lg: '28px',
+  xl: '36px',
+} as const
+
+export const CARD_BANNER_HEIGHT_PX = {
+  sm: '112px',
+  md: '152px',
+  lg: '196px',
+} as const
+
+export const CARD_AVATAR_RADIUS_PX = {
+  circle: '9999px',
+  rounded: '20px',
+  square: '8px',
+} as const
+
+export const CARD_FONT_STACK = {
+  sans: 'ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif',
+  serif: 'ui-serif, Georgia, Cambria, "Songti SC", "Noto Serif SC", serif',
+  mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+} as const
+
+export const CARD_SHADOW_CSS = {
+  none: 'none',
+  sm: '0 2px 10px rgba(0, 0, 0, 0.06)',
+  md: '0 14px 36px rgba(0, 0, 0, 0.12)',
+  lg: '0 26px 64px rgba(0, 0, 0, 0.24)',
+} as const
+
+export const DARK_THEME_PRESETS = new Set<CardThemePreset>(['midnight', 'forest', 'ocean'])
+
+export function buildCardPatternCss(
+  pattern: 'none' | 'dots' | 'grid' | 'mesh' | undefined,
+  isDark: boolean,
+): Record<string, string> {
+  if (!pattern || pattern === 'none') return {}
+  const dotColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.1)'
+  const lineColor = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)'
+  switch (pattern) {
+    case 'dots':
+      return {
+        backgroundImage: `radial-gradient(${dotColor} 1px, transparent 1px)`,
+        backgroundSize: '20px 20px',
+      }
+    case 'grid':
+      return {
+        backgroundImage: `linear-gradient(to right, ${lineColor} 1px, transparent 1px), linear-gradient(to bottom, ${lineColor} 1px, transparent 1px)`,
+        backgroundSize: '28px 28px',
+      }
+    case 'mesh':
+      return {
+        backgroundImage: isDark
+          ? 'radial-gradient(at 15% 15%, rgba(99,102,241,0.28) 0px, transparent 52%), radial-gradient(at 85% 20%, rgba(14,165,233,0.24) 0px, transparent 50%), radial-gradient(at 50% 90%, rgba(236,72,153,0.18) 0px, transparent 55%)'
+          : 'radial-gradient(at 15% 15%, rgba(99,102,241,0.16) 0px, transparent 52%), radial-gradient(at 85% 20%, rgba(14,165,233,0.16) 0px, transparent 50%), radial-gradient(at 50% 90%, rgba(244,114,182,0.14) 0px, transparent 55%)',
+      }
+  }
+}
+
+export const CARD_CUSTOM_CSS_SELECTORS = [
+  '.redirector-card-page',
+  '.redirector-card-shell',
+  '.redirector-card',
+  '.redirector-banner',
+  '.redirector-avatar',
+  '.redirector-title',
+  '.redirector-subtitle',
+  '.redirector-bio',
+  '.redirector-social',
+  '.redirector-link',
+  '.redirector-footer',
+] as const
+
+export function sanitizeCardHexColor(raw?: string): string | null {
+  if (!raw?.trim()) return null
+  const trimmed = raw.trim()
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed) ? trimmed : null
+}
+
+export function sanitizeCardGradient(raw?: string): string | null {
+  if (!raw?.trim()) return null
+  const trimmed = raw.trim()
+  if (trimmed.length > 300 || /[;{}<>]|url\s*\(/i.test(trimmed)) return null
+  return /^(?:linear|radial|conic)-gradient\(.+\)$/i.test(trimmed) ? trimmed : null
+}
+
+export function sanitizeCardImageUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > 2048) return null
+  if (trimmed.startsWith('/')) {
+    return !trimmed.startsWith('//') && !/\s/.test(trimmed) ? trimmed : null
+  }
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : null
+  }
+  catch {
+    return null
+  }
+}
+
+export function formatCssUrlValue(safeUrl: string): string {
+  return `url("${safeUrl.replace(/["\\()\r\n]/g, encodeURIComponent)}")`
+}
+

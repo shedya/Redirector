@@ -1,10 +1,23 @@
-import type { CardConfig, CardThemePreset, SocialPlatform } from '../schemas/card'
+import { sanitizeCardCustomCss, type CardConfig, type CardThemePreset, type SocialPlatform } from '../schemas/card'
 import { validateRedirectTarget } from '../schemas/common'
 import type { DomainAnalytics, DomainConfigRecord, PublicDomainConfig } from '../schemas/domain'
 import type { RedirectRule } from '../schemas/route'
 import type { SystemSettingsRecord } from '../schemas/settings'
 import { hasAnyAnalyticsProvider, isSafeAnalyticsHttpUrl, isValidGa4MeasurementId, mergeDomainAnalytics, resolveDomainAnalytics } from './analytics'
-import { SOCIAL_PLATFORM_META } from './card-themes'
+import {
+  CARD_AVATAR_RADIUS_PX,
+  CARD_BANNER_HEIGHT_PX,
+  CARD_FONT_STACK,
+  CARD_MAX_WIDTH_PX,
+  CARD_RADIUS_PX,
+  CARD_SHADOW_CSS,
+  SOCIAL_PLATFORM_META,
+  buildCardPatternCss,
+  formatCssUrlValue,
+  sanitizeCardGradient,
+  sanitizeCardHexColor,
+  sanitizeCardImageUrl,
+} from './card-themes'
 import {
   generateHeadersFile,
   generateRedirectsFile,
@@ -271,27 +284,6 @@ function sanitizeHref(raw: unknown): string {
   return validateRedirectTarget(trimmed) === null ? trimmed : '#'
 }
 
-function sanitizeImageSrc(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  if (trimmed.startsWith('/')) {
-    return !trimmed.startsWith('//') && !/\s/.test(trimmed) ? trimmed : null
-  }
-  try {
-    const parsed = new URL(trimmed)
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : null
-  }
-  catch {
-    return null
-  }
-}
-
-function sanitizeCssColor(raw?: string): string | null {
-  if (!raw?.trim()) return null
-  return /^#[0-9a-fA-F]{6}$/.test(raw.trim()) ? raw.trim() : null
-}
-
 function getInitials(title: string): string {
   const clean = title.trim()
   if (!clean) return 'R'
@@ -516,17 +508,17 @@ function renderJsonRenderTree(
         const subtitle = str('subtitle')
         const bio = str('bio')
         const badge = str('badge')
-        const avatarSrc = sanitizeImageSrc(props.avatarUrl)
+        const avatarSrc = sanitizeCardImageUrl(props.avatarUrl)
         const left = props.align === 'left'
         const avatarHtml = avatarSrc
-          ? `<img class="avatar" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(title)}" loading="eager">`
-          : `<div class="avatar avatar-fallback">${escapeHtml(getInitials(title))}</div>`
+          ? `<img class="avatar redirector-avatar" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(title)}" loading="eager">`
+          : `<div class="avatar avatar-fallback redirector-avatar">${escapeHtml(getInitials(title))}</div>`
         return `<header class="profile${left ? ' profile-left' : ''}">
           ${avatarHtml}
           <div class="profile-meta">
-            <div class="title-row"><h1>${escapeHtml(title)}</h1>${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}</div>
-            ${subtitle ? `<p class="subtitle">${escapeHtml(subtitle)}</p>` : ''}
-            ${bio ? `<p class="bio">${escapeHtml(bio)}</p>` : ''}
+            <div class="title-row"><h1 class="redirector-title">${escapeHtml(title)}</h1>${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}</div>
+            ${subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(subtitle)}</p>` : ''}
+            ${bio ? `<p class="bio redirector-bio">${escapeHtml(bio)}</p>` : ''}
           </div>
         </header>`
       }
@@ -540,7 +532,7 @@ function renderJsonRenderTree(
           const meta = item.platform ? SOCIAL_PLATFORM_META[item.platform] : undefined
           const label = item.label?.trim() || meta?.label || 'Link'
           const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
-          return `<a class="social-btn" href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" data-track-link="1" data-track-title="${escapeHtml(label)}"${ext}>${renderInlineIconSvg(meta?.icon || item.platform, 18)}</a>`
+          return `<a class="social-btn redirector-social" href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" data-track-link="1" data-track-title="${escapeHtml(label)}"${ext}>${renderInlineIconSvg(meta?.icon || item.platform, 18)}</a>`
         }).join('')
         return `<nav class="socials${left ? ' socials-left' : ''}" aria-label="Social links">${rendered}</nav>`
       }
@@ -552,7 +544,7 @@ function renderJsonRenderTree(
         const href = sanitizeHref(props.url)
         const highlight = Boolean(props.highlight)
         const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
-        return `<a class="link-btn${highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
+        return `<a class="link-btn redirector-link${highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
           <span class="link-icon">${renderInlineIconSvg(str('icon'), 18)}</span>
           <span class="link-body">
             <span class="link-title">${escapeHtml(title)}${badge ? `<span class="link-badge">${escapeHtml(badge)}</span>` : ''}</span>
@@ -569,7 +561,7 @@ function renderJsonRenderTree(
         const href = sanitizeHref(props.url)
         const accent = Boolean(props.accent)
         const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
-        return `<a class="jr-tile${accent ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
+        return `<a class="jr-tile redirector-link${accent ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
           <div class="jr-tile-top">
             <span class="link-icon">${renderInlineIconSvg(str('icon'), 16)}</span>
             ${badge ? `<span class="link-badge">${escapeHtml(badge)}</span>` : `<span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 14)}</span>`}
@@ -622,7 +614,7 @@ function renderJsonRenderTree(
       }
 
       case 'ImageCard': {
-        const src = sanitizeImageSrc(props.src)
+        const src = sanitizeCardImageUrl(props.src)
         if (!src) return ''
         const alt = str('alt') || 'Image'
         const caption = str('caption')
@@ -680,9 +672,87 @@ export interface RenderStaticCardOptions {
 
 export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCardOptions): string {
   const palette = THEME_PALETTES[card.theme.preset] ?? THEME_PALETTES.minimal
-  const accent = sanitizeCssColor(card.theme.accentColor) ?? palette.defaultAccent
+  const customAccent = sanitizeCardHexColor(card.theme.accentColor)
+  const accent = customAccent ?? palette.defaultAccent
+  const hlBg = customAccent ?? palette.hlBg
+  const hlHoverBg = customAccent ?? palette.hlHoverBg
+  const hlText = customAccent ? '#ffffff' : palette.hlText
+  const hlBorder = customAccent ?? palette.hlBorder
+
   const radius = RADIUS_MAP[card.theme.buttonStyle] ?? '12px'
   const isCompact = card.theme.layout === 'compact'
+  const isLeftAlign = card.theme.textAlign === 'left'
+  const bgType = card.theme.backgroundType ?? 'preset'
+  const safeBgColor = sanitizeCardHexColor(card.theme.backgroundColor)
+  const safeBgGradient = sanitizeCardGradient(card.theme.backgroundGradient)
+  const safeBgImageUrl = bgType === 'image' ? sanitizeCardImageUrl(card.theme.backgroundImageUrl) : null
+  const bgBlur = Math.max(0, Math.min(24, card.theme.backgroundBlur ?? 0))
+  const bgOverlayOpacity = Math.max(0, Math.min(90, card.theme.backgroundOverlayOpacity ?? 35)) / 100
+
+  let pageBgCss = palette.pageBg
+  if (bgType === 'solid' && safeBgColor) {
+    pageBgCss = safeBgColor
+  }
+  else if (bgType === 'gradient' && safeBgGradient) {
+    pageBgCss = safeBgGradient
+  }
+
+  const patternStyles = buildCardPatternCss(card.theme.backgroundPattern, palette.isDark || Boolean(safeBgImageUrl))
+  const hasPattern = Object.keys(patternStyles).length > 0
+  const patternInlineStyle = hasPattern
+    ? Object.entries(patternStyles)
+        .map(([k, v]) => `${k.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`)}:${v}`)
+        .join(';')
+    : ''
+
+  const surfaceStyle = card.theme.surfaceStyle ?? 'default'
+  const cardMaxWidth = CARD_MAX_WIDTH_PX[card.theme.cardMaxWidth ?? 'md'] ?? CARD_MAX_WIDTH_PX.md
+  const cardRadius = surfaceStyle === 'frameless'
+    ? '0px'
+    : (CARD_RADIUS_PX[card.theme.cardRadius ?? 'lg'] ?? CARD_RADIUS_PX.lg)
+  const cardShadow = surfaceStyle === 'frameless'
+    ? 'none'
+    : (CARD_SHADOW_CSS[card.theme.shadow ?? 'md'] ?? CARD_SHADOW_CSS.md)
+  const fontStack = CARD_FONT_STACK[card.theme.fontFamily ?? 'sans'] ?? CARD_FONT_STACK.sans
+  const bannerUrl = sanitizeCardImageUrl(card.theme.bannerImageUrl)
+  const bannerHeight = CARD_BANNER_HEIGHT_PX[card.theme.bannerHeight ?? 'md'] ?? CARD_BANNER_HEIGHT_PX.md
+  const avatarRadius = CARD_AVATAR_RADIUS_PX[card.theme.avatarShape ?? 'circle'] ?? CARD_AVATAR_RADIUS_PX.circle
+
+  let cardSurfaceCss = `background:var(--card-bg);border:1px solid var(--card-border);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)`
+  if (surfaceStyle === 'solid') {
+    cardSurfaceCss = palette.isDark
+      ? 'background:#18181b;border:1px solid #27272a'
+      : 'background:#ffffff;border:1px solid rgba(228,228,231,0.9)'
+  }
+  else if (surfaceStyle === 'glass') {
+    cardSurfaceCss = palette.isDark
+      ? 'background:rgba(24,24,27,0.6);border:1px solid rgba(255,255,255,0.15);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)'
+      : 'background:rgba(255,255,255,0.68);border:1px solid rgba(255,255,255,0.8);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)'
+  }
+  else if (surfaceStyle === 'outline') {
+    cardSurfaceCss = palette.isDark
+      ? 'background:transparent;border:1.5px solid rgba(255,255,255,0.25)'
+      : 'background:transparent;border:1.5px solid rgba(24,24,27,0.2)'
+  }
+  else if (surfaceStyle === 'frameless') {
+    cardSurfaceCss = 'background:transparent;border:0;box-shadow:none'
+  }
+
+  const cardBodyPadding = surfaceStyle === 'frameless'
+    ? (isCompact ? '12px 8px' : '18px 10px')
+    : (isCompact ? '22px 18px' : '30px 24px')
+
+  const hoverEffect = card.theme.buttonHoverEffect ?? 'lift'
+  const linkHoverTransformCss = hoverEffect === 'scale'
+    ? 'transform:scale(1.015)'
+    : hoverEffect === 'glow'
+      ? 'box-shadow:0 10px 26px rgba(0,0,0,0.16);filter:brightness(1.05)'
+      : hoverEffect === 'none'
+        ? ''
+        : 'transform:translateY(-2px)'
+
+  const sanitizedCustomCss = sanitizeCardCustomCss(card.theme.customCss)
+
   const resolvedAnalytics = resolveDomainAnalytics(options.analytics, options.webAnalyticsToken)
   const enableAnalytics = card.analytics.enableWebAnalytics !== false
   const analyticsHead = enableAnalytics && hasAnyAnalyticsProvider(resolvedAnalytics)
@@ -691,7 +761,11 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
 
   const metaTitle = card.seo.metaTitle?.trim() || `${card.title} · ${options.domain}`
   const metaDesc = card.seo.metaDescription?.trim() || card.bio || card.subtitle || `${card.title} 聚合页`
-  const ogImage = sanitizeImageSrc(card.seo.ogImage) || sanitizeImageSrc(card.avatarUrl)
+  const ogImage = sanitizeCardImageUrl(card.seo.ogImage) || bannerUrl || sanitizeCardImageUrl(card.avatarUrl)
+
+  const bannerHtml = bannerUrl
+    ? `<div class="card-banner redirector-banner${surfaceStyle === 'frameless' ? ' is-frameless' : ''}"><img src="${escapeHtml(bannerUrl)}" alt="${escapeHtml(card.title)}" loading="eager"></div>`
+    : ''
 
   let bodyInner = ''
   if (card.renderMode === 'json-render' && card.jsonSpec?.root && card.jsonSpec.elements) {
@@ -701,25 +775,26 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     )
   }
   else {
-    const avatarSrc = sanitizeImageSrc(card.avatarUrl)
+    const avatarSrc = sanitizeCardImageUrl(card.avatarUrl)
+    const avatarOverlapClass = bannerUrl ? ' has-banner' : ''
     const avatarHtml = avatarSrc
-      ? `<img class="avatar" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(card.title)}" loading="eager">`
-      : `<div class="avatar avatar-fallback">${escapeHtml(getInitials(card.title))}</div>`
+      ? `<img class="avatar redirector-avatar${avatarOverlapClass}" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(card.title)}" loading="eager">`
+      : `<div class="avatar avatar-fallback redirector-avatar${avatarOverlapClass}">${escapeHtml(getInitials(card.title))}</div>`
 
     const socialsHtml = card.socials.length > 0
-      ? `<nav class="socials" aria-label="Social links">${card.socials.map((s) => {
+      ? `<nav class="socials${isLeftAlign ? ' socials-left' : ''}" aria-label="Social links">${card.socials.map((s) => {
           const href = sanitizeHref(s.url)
           const meta = SOCIAL_PLATFORM_META[s.platform]
           const label = s.label?.trim() || meta?.label || s.platform
           const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
-          return `<a class="social-btn" href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" data-track-link="1" data-track-title="${escapeHtml(label)}"${ext}>${renderInlineIconSvg(meta?.icon || s.platform, 18)}</a>`
+          return `<a class="social-btn redirector-social" href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" data-track-link="1" data-track-title="${escapeHtml(label)}"${ext}>${renderInlineIconSvg(meta?.icon || s.platform, 18)}</a>`
         }).join('')}</nav>`
       : ''
 
     const linksHtml = card.links.filter(l => l.enabled !== false).map((link) => {
       const href = sanitizeHref(link.url)
       const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
-      return `<a class="link-btn${link.highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
+      return `<a class="link-btn redirector-link${link.highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
         <span class="link-icon">${renderInlineIconSvg(link.icon, 18)}</span>
         <span class="link-body">
           <span class="link-title">${escapeHtml(link.title)}${link.badge ? `<span class="link-badge">${escapeHtml(link.badge)}</span>` : ''}</span>
@@ -730,12 +805,12 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     }).join('')
 
     bodyInner = `
-      <header class="profile">
+      <header class="profile${isLeftAlign ? ' profile-align-left' : ''}">
         ${avatarHtml}
         <div class="profile-meta">
-          <div class="title-row"><h1>${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
-          ${card.subtitle ? `<p class="subtitle">${escapeHtml(card.subtitle)}</p>` : ''}
-          ${card.bio ? `<p class="bio">${escapeHtml(card.bio)}</p>` : ''}
+          <div class="title-row"><h1 class="redirector-title">${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
+          ${card.subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(card.subtitle)}</p>` : ''}
+          ${card.bio ? `<p class="bio redirector-bio">${escapeHtml(card.bio)}</p>` : ''}
         </div>
       </header>
       ${socialsHtml}
@@ -744,7 +819,15 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
   }
 
   const footerHtml = card.footerText?.trim()
-    ? `<footer class="card-footer">${escapeHtml(card.footerText.trim())}</footer>`
+    ? `<footer class="card-footer redirector-footer">${escapeHtml(card.footerText.trim())}</footer>`
+    : ''
+
+  const bgImageLayerHtml = safeBgImageUrl
+    ? `<div class="bg-layer" aria-hidden="true"><div class="bg-image" style="background-image:${escapeHtml(formatCssUrlValue(safeBgImageUrl))};${bgBlur > 0 ? `filter:blur(${bgBlur}px);transform:scale(1.06);` : ''}"></div><div class="bg-scrim" style="background:rgba(0,0,0,${bgOverlayOpacity})"></div></div>`
+    : ''
+
+  const patternLayerHtml = hasPattern
+    ? `<div class="bg-pattern" aria-hidden="true" style="${escapeHtml(patternInlineStyle)}"></div>`
     : ''
 
   const runtimeScript = buildCardRuntimeScript({
@@ -768,21 +851,31 @@ ${ogImage ? `<meta property="og:image" content="${escapeHtml(ogImage)}">` : ''}
 ${card.seo.noindex ? '<meta name="robots" content="noindex,nofollow">' : ''}
 ${analyticsHead}
 <style>
-:root{--accent:${accent};--card-bg:${palette.cardBg};--card-border:${palette.cardBorder};--title:${palette.titleColor};--sub:${palette.subtitleColor};--bio:${palette.bioColor};--link-bg:${palette.linkBg};--link-hover:${palette.linkHoverBg};--link-text:${palette.linkText};--link-border:${palette.linkBorder};--hl-bg:${palette.hlBg};--hl-hover:${palette.hlHoverBg};--hl-text:${palette.hlText};--hl-border:${palette.hlBorder};--social-bg:${palette.socialBg};--social-hover:${palette.socialHoverBg};--social-text:${palette.socialText};--social-border:${palette.socialBorder};--footer:${palette.footerColor};--badge-bg:${palette.badgeBg};--badge-text:${palette.badgeText};--badge-border:${palette.badgeBorder};--muted:${palette.mutedSurface}}
+:root{--accent:${accent};--card-bg:${palette.cardBg};--card-border:${palette.cardBorder};--title:${palette.titleColor};--sub:${palette.subtitleColor};--bio:${palette.bioColor};--link-bg:${palette.linkBg};--link-hover:${palette.linkHoverBg};--link-text:${palette.linkText};--link-border:${palette.linkBorder};--hl-bg:${hlBg};--hl-hover:${hlHoverBg};--hl-text:${hlText};--hl-border:${hlBorder};--social-bg:${palette.socialBg};--social-hover:${palette.socialHoverBg};--social-text:${palette.socialText};--social-border:${palette.socialBorder};--footer:${palette.footerColor};--badge-bg:${palette.badgeBg};--badge-text:${palette.badgeText};--badge-border:${palette.badgeBorder};--muted:${palette.mutedSurface}}
 *{box-sizing:border-box}
-body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:${isCompact ? '20px 14px' : '32px 16px'};font-family:ui-sans-serif,system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:${palette.pageBg};color:${palette.pageText};-webkit-font-smoothing:antialiased}
-.shell{width:100%;max-width:${isCompact ? '440px' : '500px'}}
-.card{background:var(--card-bg);border:1px solid var(--card-border);box-shadow:${palette.cardShadow};border-radius:24px;padding:${isCompact ? '22px 18px' : '30px 24px'};backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+body{margin:0;position:relative;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:${isCompact ? '20px 14px' : '32px 16px'};font-family:${fontStack};background:${pageBgCss};color:${palette.pageText};-webkit-font-smoothing:antialiased;overflow-x:clip}
+.bg-layer,.bg-pattern{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.bg-image{position:absolute;inset:0;background-size:cover;background-position:center}
+.bg-scrim{position:absolute;inset:0}
+.shell{position:relative;z-index:1;width:100%;max-width:${cardMaxWidth}}
+.card{${cardSurfaceCss};box-shadow:${cardShadow};border-radius:${cardRadius};overflow:hidden}
+.card-banner{width:100%;height:${bannerHeight};overflow:hidden}
+.card-banner.is-frameless{border-radius:16px;margin-bottom:8px}
+.card-banner img{display:block;width:100%;height:100%;object-fit:cover}
+.card-body{padding:${cardBodyPadding}}
 .profile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;margin-bottom:18px}
+.profile-align-left{align-items:flex-start;text-align:left}
+.profile-align-left .title-row{justify-content:flex-start}
 .profile-left{flex-direction:row;align-items:center;text-align:left;gap:14px}
-.avatar{width:76px;height:76px;border-radius:9999px;object-fit:cover;border:2px solid var(--card-border);flex-shrink:0}
+.avatar{width:${isCompact ? '64px' : '76px'};height:${isCompact ? '64px' : '76px'};border-radius:${avatarRadius};object-fit:cover;border:2px solid var(--card-border);flex-shrink:0}
+.avatar.has-banner{margin-top:${isCompact ? '-48px' : '-56px'};border:4px solid ${palette.isDark ? '#18181b' : '#ffffff'};position:relative;z-index:1}
 .avatar-fallback{display:grid;place-items:center;background:var(--accent);color:#fff;font-size:24px;font-weight:700;letter-spacing:.02em}
 .profile-meta{min-width:0}
 .title-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
 .profile-left .title-row{justify-content:flex-start}
-h1{margin:0;font-size:22px;line-height:1.25;font-weight:700;color:var(--title);letter-spacing:-.01em}
+h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weight:700;color:var(--title);letter-spacing:-.01em}
 .subtitle{margin:4px 0 0;font-size:13px;font-weight:500;color:var(--sub)}
-.bio{margin:8px 0 0;font-size:14px;line-height:1.6;color:var(--bio)}
+.bio{margin:8px 0 0;font-size:14px;line-height:1.6;color:var(--bio);white-space:pre-line}
 .badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:9999px;background:var(--badge-bg);color:var(--badge-text);border:1px solid var(--badge-border)}
 .badge-accent{background:var(--accent);color:#fff;border-color:transparent}
 .socials{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}
@@ -790,8 +883,8 @@ h1{margin:0;font-size:22px;line-height:1.25;font-weight:700;color:var(--title);l
 .social-btn{width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;text-decoration:none;background:var(--social-bg);color:var(--social-text);border:1px solid var(--social-border);transition:transform .15s ease,background .15s ease}
 .social-btn:hover{background:var(--social-hover);transform:translateY(-2px)}
 .links-list{display:flex;flex-direction:column;gap:10px}
-.link-btn,.jr-action{width:100%;display:flex;align-items:center;gap:12px;padding:13px 15px;text-decoration:none;background:var(--link-bg);color:var(--link-text);border:1px solid var(--link-border);transition:transform .15s ease,background .15s ease,box-shadow .15s ease;cursor:pointer;font:inherit;text-align:left}
-.link-btn:hover,.jr-action:hover{background:var(--link-hover);transform:translateY(-1px)}
+.link-btn,.jr-action{width:100%;display:flex;align-items:center;gap:12px;padding:${isCompact ? '11px 14px' : '13px 15px'};text-decoration:none;background:var(--link-bg);color:var(--link-text);border:1px solid var(--link-border);transition:transform .15s ease,background .15s ease,box-shadow .15s ease,filter .15s ease;cursor:pointer;font:inherit;text-align:left}
+.link-btn:hover,.jr-action:hover{background:var(--link-hover);${linkHoverTransformCss}}
 .link-btn.is-hl,.jr-tile.is-hl,.jr-action-solid{background:var(--hl-bg);color:var(--hl-text);border-color:var(--hl-border)}
 .link-btn.is-hl:hover,.jr-tile.is-hl:hover,.jr-action-solid:hover{background:var(--hl-hover)}
 .jr-action-outline{background:transparent}
@@ -813,8 +906,8 @@ h1{margin:0;font-size:22px;line-height:1.25;font-weight:700;color:var(--title);l
 .jr-sec-hd{margin-bottom:10px}
 .jr-sec-title{font-size:13px;font-weight:700;color:var(--title)}
 .jr-sec-sub{font-size:12px;color:var(--bio);margin-top:2px}
-.jr-tile{display:flex;flex-direction:column;gap:6px;padding:13px;text-decoration:none;background:var(--link-bg);color:var(--link-text);border:1px solid var(--link-border);transition:transform .15s ease,background .15s ease}
-.jr-tile:hover{background:var(--link-hover);transform:translateY(-1px)}
+.jr-tile{display:flex;flex-direction:column;gap:6px;padding:13px;text-decoration:none;background:var(--link-bg);color:var(--link-text);border:1px solid var(--link-border);transition:transform .15s ease,background .15s ease,box-shadow .15s ease,filter .15s ease}
+.jr-tile:hover{background:var(--link-hover);${linkHoverTransformCss}}
 .jr-tile-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .jr-tile-title{font-size:14px;font-weight:600;line-height:1.3}
 .jr-tile-desc{font-size:12px;opacity:.74;line-height:1.4}
@@ -845,15 +938,21 @@ h1{margin:0;font-size:22px;line-height:1.25;font-weight:700;color:var(--title);l
 .jr-divider-labeled{display:flex;align-items:center;gap:10px;color:var(--footer);font-size:11px;margin:4px 0}
 .jr-divider-labeled::before,.jr-divider-labeled::after{content:"";flex:1;height:1px;background:var(--link-border)}
 .card-footer{margin-top:20px;text-align:center;font-size:12px;color:var(--footer)}
-.r-toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,16px);background:#18181b;color:#fff;padding:8px 16px;border-radius:9999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.r-toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,16px);background:#18181b;color:#fff;padding:8px 16px;border-radius:9999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:20}
 .r-toast.show{opacity:1;transform:translate(-50%,0)}
+${sanitizedCustomCss ? `\n/* Custom CSS */\n${sanitizedCustomCss}` : ''}
 </style>
 </head>
-<body>
-<main class="shell">
-  <article class="card">
-    ${bodyInner}
-    ${footerHtml}
+<body class="redirector-card-page">
+${bgImageLayerHtml}
+${patternLayerHtml}
+<main class="shell redirector-card-shell">
+  <article class="card redirector-card">
+    ${bannerHtml}
+    <div class="card-body">
+      ${bodyInner}
+      ${footerHtml}
+    </div>
   </article>
 </main>
 <div id="r-toast" class="r-toast" role="status" aria-live="polite"></div>

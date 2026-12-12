@@ -19,7 +19,12 @@ import {
   REDIRECTOR_MCP_TOOLS,
 } from '../server/utils/mcp-server'
 import { CARD_JSON_PRESETS } from '../shared/json-render/card-catalog'
-import type { CardConfig } from '../shared/schemas/card'
+import {
+  cardThemeSchema,
+  createDefaultCardTheme,
+  sanitizeCardCustomCss,
+  type CardConfig,
+} from '../shared/schemas/card'
 import {
   createDefaultDomainCustomPages,
   defaultWorkerNameForDomain,
@@ -116,11 +121,7 @@ function makeSampleCard(overrides: Partial<CardConfig> = {}): CardConfig {
     subtitle: '@shedya',
     bio: 'Edge tools & links',
     badge: 'Pro',
-    theme: {
-      preset: 'glass',
-      buttonStyle: 'rounded',
-      layout: 'centered',
-    },
+    theme: createDefaultCardTheme('glass'),
     socials: [
       { platform: 'github', url: 'https://github.com/shedya', label: 'GitHub' },
     ],
@@ -175,13 +176,79 @@ describe('static-site-renderer', () => {
     const bentoHtml = renderStaticCardHtml(makeSampleCard({
       slug: 'bento',
       renderMode: 'json-render',
-      theme: { preset: 'midnight', buttonStyle: 'pill', layout: 'compact' },
+      theme: {
+        ...createDefaultCardTheme('midnight'),
+        buttonStyle: 'pill',
+        layout: 'compact',
+      },
       jsonSpec: bentoSpec,
     }), { domain: 'btw.cx' })
 
     expect(bentoHtml).toContain('Bento Hub')
     expect(bentoHtml).toContain('jr-grid')
     expect(bentoHtml).toContain('data-action="copy_text"')
+  })
+
+  it('validates and renders deep card theme appearance (bg image/blur/overlay, banner, surface, font, width, customCss)', () => {
+    // Reject unsafe gradient & javascript: URL
+    expect(cardThemeSchema.safeParse({
+      backgroundType: 'gradient',
+      backgroundGradient: 'linear-gradient(red, blue); background: url(https://evil.com)',
+    }).success).toBe(false)
+    expect(cardThemeSchema.safeParse({
+      backgroundType: 'image',
+      backgroundImageUrl: 'javascript:alert(1)',
+    }).success).toBe(false)
+
+    // Sanitize </style> breakout and @import in customCss
+    const sanitized = sanitizeCardCustomCss('@import url("https://evil.com/a.css"); .redirector-card { border-width: 2px; } </style><script>alert(1)</script>')
+    expect(sanitized).not.toContain('@import')
+    expect(sanitized).not.toContain('</style')
+    expect(sanitized).toContain('.redirector-card { border-width: 2px; }')
+
+    // Backwards-compatible parse of legacy 3-field theme
+    const legacy = cardThemeSchema.parse({ preset: 'midnight', buttonStyle: 'pill', layout: 'compact' })
+    expect(legacy.backgroundType).toBe('preset')
+    expect(legacy.surfaceStyle).toBe('default')
+    expect(legacy.cardMaxWidth).toBe('md')
+
+    const customTheme = cardThemeSchema.parse({
+      preset: 'midnight',
+      accentColor: '#ec4899',
+      backgroundType: 'image',
+      backgroundImageUrl: 'https://cdn.example.com/bg.jpg',
+      backgroundOverlayOpacity: 55,
+      backgroundBlur: 8,
+      backgroundPattern: 'dots',
+      bannerImageUrl: 'https://cdn.example.com/banner.jpg',
+      bannerHeight: 'lg',
+      avatarShape: 'rounded',
+      surfaceStyle: 'frameless',
+      cardMaxWidth: 'xl',
+      fontFamily: 'mono',
+      textAlign: 'left',
+      buttonHoverEffect: 'glow',
+      customCss: '.redirector-title { letter-spacing: 0.08em; } </style>',
+    })
+
+    const html = renderStaticCardHtml(makeSampleCard({ theme: customTheme }), { domain: 'btw.cx' })
+    expect(html).toContain('class="redirector-card-page"')
+    expect(html).toContain('class="shell redirector-card-shell"')
+    expect(html).toContain('class="card redirector-card"')
+    expect(html).toContain('https://cdn.example.com/bg.jpg')
+    expect(html).toContain('filter:blur(8px)')
+    expect(html).toContain('rgba(0,0,0,0.55)')
+    expect(html).toContain('class="bg-pattern"')
+    expect(html).toContain('class="card-banner redirector-banner is-frameless"')
+    expect(html).toContain('https://cdn.example.com/banner.jpg')
+    expect(html).toContain('height:196px')
+    expect(html).toContain('border-radius:20px')
+    expect(html).toContain('max-width:760px')
+    expect(html).toContain('ui-monospace')
+    expect(html).toContain('profile-align-left')
+    expect(html).toContain('filter:brightness(1.05)')
+    expect(html).toContain('.redirector-title { letter-spacing: 0.08em; }')
+    expect(html).not.toContain('</style>\n</style>')
   })
 
   it('builds Direct Upload bundles correctly for all 5 homeModes and customPages copy', () => {

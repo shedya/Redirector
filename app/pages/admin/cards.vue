@@ -13,6 +13,8 @@ import {
 } from '~~/shared/json-render/card-catalog'
 import {
   cardInputSchema,
+  createDefaultCardTheme,
+  type CardBackgroundType,
   type CardConfig,
   type CardLinkItem,
   type CardRenderMode,
@@ -21,6 +23,8 @@ import {
   type SocialPlatform,
 } from '~~/shared/schemas/card'
 import {
+  CARD_CUSTOM_CSS_SELECTORS,
+  CARD_GRADIENT_PRESETS,
   CARD_THEMES,
   COMMON_LINK_ICONS,
   SOCIAL_PLATFORM_META,
@@ -64,12 +68,7 @@ function createEmptyCard(): CardConfig {
     bio: '',
     avatarUrl: undefined,
     badge: '',
-    theme: {
-      preset: 'glass',
-      accentColor: undefined,
-      buttonStyle: 'rounded',
-      layout: 'centered',
-    },
+    theme: createDefaultCardTheme('glass'),
     socials: [],
     links: [
       {
@@ -360,6 +359,79 @@ const layoutOptions = [
   { label: '紧凑模式', value: 'compact' },
 ]
 
+const backgroundTypeOptions: Array<{ label: string, value: CardBackgroundType, icon: string }> = [
+  { label: '沿用预设', value: 'preset', icon: 'i-lucide-sparkles' },
+  { label: '纯色', value: 'solid', icon: 'i-lucide-paint-bucket' },
+  { label: '渐变', value: 'gradient', icon: 'i-lucide-blend' },
+  { label: '背景图', value: 'image', icon: 'i-lucide-image' },
+]
+
+const backgroundPatternOptions = [
+  { label: '无纹理', value: 'none' },
+  { label: '极简点阵', value: 'dots' },
+  { label: '细线网格', value: 'grid' },
+  { label: '弥散光晕', value: 'mesh' },
+]
+
+const surfaceStyleOptions = [
+  { label: '跟随预设', value: 'default' },
+  { label: '纯色实体', value: 'solid' },
+  { label: '磨砂玻璃', value: 'glass' },
+  { label: '极简描边', value: 'outline' },
+  { label: '无边框悬浮', value: 'frameless' },
+]
+
+const cardMaxWidthOptions = [
+  { label: '精致窄版 (420px)', value: 'sm' },
+  { label: '标准居中 (500px)', value: 'md' },
+  { label: '宽敞展示 (620px)', value: 'lg' },
+  { label: '超宽画布 (760px)', value: 'xl' },
+]
+
+const cardRadiusOptions = [
+  { label: '小圆角 (12px)', value: 'sm' },
+  { label: '中圆角 (20px)', value: 'md' },
+  { label: '大圆角 (28px)', value: 'lg' },
+  { label: '超大圆角 (36px)', value: 'xl' },
+]
+
+const shadowOptions = [
+  { label: '无阴影', value: 'none' },
+  { label: '轻柔阴影', value: 'sm' },
+  { label: '标准立体', value: 'md' },
+  { label: '强烈悬浮', value: 'lg' },
+]
+
+const bannerHeightOptions = [
+  { label: '矮 (112px)', value: 'sm' },
+  { label: '中 (152px)', value: 'md' },
+  { label: '高 (196px)', value: 'lg' },
+]
+
+const avatarShapeOptions = [
+  { label: '经典圆形', value: 'circle' },
+  { label: '圆角矩形', value: 'rounded' },
+  { label: '利落方形', value: 'square' },
+]
+
+const fontFamilyOptions = [
+  { label: '现代无衬线', value: 'sans' },
+  { label: '优雅衬线', value: 'serif' },
+  { label: '极客等宽', value: 'mono' },
+]
+
+const textAlignOptions = [
+  { label: '居中对齐', value: 'center' },
+  { label: '左对齐', value: 'left' },
+]
+
+const buttonHoverOptions = [
+  { label: '轻盈上浮', value: 'lift' },
+  { label: '微微缩放', value: 'scale' },
+  { label: '微光提亮', value: 'glow' },
+  { label: '无悬停动效', value: 'none' },
+]
+
 const socialPlatformItems = Object.entries(SOCIAL_PLATFORM_META).map(([value, meta]) => ({
   label: meta.label,
   value: value as SocialPlatform,
@@ -416,7 +488,12 @@ watch(activeDomain, () => {
 
 function selectCard(card: CardConfig) {
   selectedOriginalSlug.value = card.slug
-  draft.value = JSON.parse(JSON.stringify(card)) as CardConfig
+  const cloned = JSON.parse(JSON.stringify(card)) as CardConfig
+  cloned.theme = {
+    ...createDefaultCardTheme(cloned.theme?.preset ?? 'minimal'),
+    ...cloned.theme,
+  }
+  draft.value = cloned
   syncJsonTextFromDraft()
 }
 
@@ -478,6 +555,36 @@ function removeSocial(index: number) {
 
 function setThemePreset(preset: CardThemePreset) {
   draft.value.theme.preset = preset
+}
+
+function setBackgroundType(type: CardBackgroundType) {
+  draft.value.theme.backgroundType = type
+  if (type === 'solid' && !draft.value.theme.backgroundColor) {
+    draft.value.theme.backgroundColor = '#0f172a'
+  }
+  else if (type === 'gradient' && !draft.value.theme.backgroundGradient) {
+    draft.value.theme.backgroundGradient = CARD_GRADIENT_PRESETS[0].css
+  }
+}
+
+function applyGradientPreset(css: string) {
+  draft.value.theme.backgroundType = 'gradient'
+  draft.value.theme.backgroundGradient = css
+}
+
+function appendCssSelector(selector: string) {
+  const current = (draft.value.theme.customCss || '').trimEnd()
+  const snippet = `${selector} {\n  \n}`
+  draft.value.theme.customCss = current ? `${current}\n\n${snippet}\n` : `${snippet}\n`
+}
+
+function resetThemeAppearance() {
+  const currentPreset = draft.value.theme.preset
+  draft.value.theme = createDefaultCardTheme(currentPreset)
+  toast.add({
+    title: '已重置外观为当前预设默认样式',
+    color: 'neutral',
+  })
 }
 
 async function saveCard() {
@@ -1250,10 +1357,35 @@ async function deleteCurrentCard() {
 
               <!-- Theme Editor -->
               <template v-else-if="editorTab === 'theme'">
-                <div class="space-y-2">
-                  <p class="text-sm font-medium text-highlighted">
-                    选择主题预设
-                  </p>
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-muted bg-default px-3.5 py-2.5">
+                  <div>
+                    <p class="text-xs font-semibold text-highlighted">
+                      深度外观样式定制
+                    </p>
+                    <p class="text-[11px] text-muted">
+                      所有背景、材质、排版与自定义 CSS 均会纯静态编译，右侧实时预览与一键直传发布效果完全一致。
+                    </p>
+                  </div>
+                  <UButton
+                    type="button"
+                    label="重置为预设默认"
+                    icon="i-lucide-rotate-ccw"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    @click="resetThemeAppearance"
+                  />
+                </div>
+
+                <!-- 1. Base Palette & Accent -->
+                <div class="space-y-3 rounded-xl border border-muted bg-default p-4">
+                  <div class="flex items-center justify-between">
+                    <p class="text-xs font-semibold uppercase tracking-wider text-muted">
+                      1. 基础配色与强调色
+                    </p>
+                    <span class="text-[11px] text-muted">决定浅色 / 深色文字与默认按钮质感</span>
+                  </div>
+
                   <div class="grid gap-2.5 sm:grid-cols-2">
                     <button
                       v-for="preset in themeList"
@@ -1262,7 +1394,7 @@ async function deleteCurrentCard() {
                       class="flex items-center gap-3 rounded-xl border p-3 text-left transition-all"
                       :class="draft.theme.preset === preset.id
                         ? 'border-primary ring-2 ring-primary/20 bg-primary/5'
-                        : 'border-default bg-default hover:border-accented'"
+                        : 'border-default bg-elevated hover:border-accented'"
                       @click="setThemePreset(preset.id)"
                     >
                       <span
@@ -1279,36 +1411,329 @@ async function deleteCurrentCard() {
                       </div>
                     </button>
                   </div>
+
+                  <UFormField label="自定义高亮强调色 (Accent Color)" hint="用于高亮主推按钮与默认头像底色，留空使用预设色">
+                    <div class="flex items-center gap-2">
+                      <input
+                        type="color"
+                        :value="draft.theme.accentColor || CARD_THEMES[draft.theme.preset]?.defaultAccent || '#6366f1'"
+                        class="h-9 w-11 shrink-0 cursor-pointer rounded-lg border border-default bg-transparent p-1"
+                        @input="draft.theme.accentColor = ($event.target as HTMLInputElement).value"
+                      >
+                      <UInput
+                        v-model="draft.theme.accentColor"
+                        placeholder="#6366f1"
+                        class="flex-1 font-mono"
+                      />
+                      <UButton
+                        v-if="draft.theme.accentColor"
+                        type="button"
+                        label="清空"
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        @click="draft.theme.accentColor = undefined"
+                      />
+                    </div>
+                  </UFormField>
                 </div>
 
-                <div class="grid gap-4 sm:grid-cols-3">
-                  <UFormField label="按钮圆角">
+                <!-- 2. Page Background & Texture -->
+                <div class="space-y-4 rounded-xl border border-muted bg-default p-4">
+                  <p class="text-xs font-semibold uppercase tracking-wider text-muted">
+                    2. 页面背景与纹理
+                  </p>
+
+                  <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <UButton
+                      v-for="opt in backgroundTypeOptions"
+                      :key="opt.value"
+                      type="button"
+                      :label="opt.label"
+                      :icon="opt.icon"
+                      size="xs"
+                      block
+                      :color="draft.theme.backgroundType === opt.value ? 'primary' : 'neutral'"
+                      :variant="draft.theme.backgroundType === opt.value ? 'solid' : 'outline'"
+                      @click="setBackgroundType(opt.value)"
+                    />
+                  </div>
+
+                  <UFormField
+                    v-if="draft.theme.backgroundType === 'solid'"
+                    label="纯色背景值"
+                  >
+                    <div class="flex items-center gap-2">
+                      <input
+                        type="color"
+                        :value="draft.theme.backgroundColor || '#0f172a'"
+                        class="h-9 w-11 shrink-0 cursor-pointer rounded-lg border border-default bg-transparent p-1"
+                        @input="draft.theme.backgroundColor = ($event.target as HTMLInputElement).value"
+                      >
+                      <UInput
+                        v-model="draft.theme.backgroundColor"
+                        placeholder="#0f172a"
+                        class="flex-1 font-mono"
+                      />
+                    </div>
+                  </UFormField>
+
+                  <div v-else-if="draft.theme.backgroundType === 'gradient'" class="space-y-3">
+                    <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <button
+                        v-for="grad in CARD_GRADIENT_PRESETS"
+                        :key="grad.id"
+                        type="button"
+                        class="group flex flex-col gap-1 rounded-xl border p-1.5 text-left transition-all"
+                        :class="draft.theme.backgroundGradient === grad.css
+                          ? 'border-primary ring-2 ring-primary/20'
+                          : 'border-default hover:border-accented'"
+                        @click="applyGradientPreset(grad.css)"
+                      >
+                        <span
+                          class="h-9 w-full rounded-lg border border-black/10"
+                          :style="{ backgroundImage: grad.css }"
+                        />
+                        <span class="truncate px-0.5 text-[11px] font-medium text-default">
+                          {{ grad.label }}
+                        </span>
+                      </button>
+                    </div>
+
+                    <UFormField label="自定义 CSS 渐变表达式" hint="支持 linear / radial / conic-gradient">
+                      <UInput
+                        v-model="draft.theme.backgroundGradient"
+                        placeholder="linear-gradient(135deg, #09090b 0%, #312e81 100%)"
+                        class="w-full font-mono text-xs"
+                      />
+                    </UFormField>
+                  </div>
+
+                  <div v-else-if="draft.theme.backgroundType === 'image'" class="space-y-3">
+                    <UFormField label="背景图片 URL" hint="支持 https:// 或站内路径">
+                      <UInput
+                        v-model="draft.theme.backgroundImageUrl"
+                        placeholder="https://images.unsplash.com/..."
+                        class="w-full font-mono"
+                      />
+                    </UFormField>
+
+                    <div class="grid gap-4 sm:grid-cols-2">
+                      <UFormField :label="`暗色遮罩透明度：${draft.theme.backgroundOverlayOpacity ?? 35}%`" description="提升卡片与文字可读性">
+                        <input
+                          v-model.number="draft.theme.backgroundOverlayOpacity"
+                          type="range"
+                          min="0"
+                          max="90"
+                          step="5"
+                          class="w-full accent-primary"
+                        >
+                      </UFormField>
+
+                      <UFormField :label="`背景模糊度：${draft.theme.backgroundBlur ?? 0}px`" description="0px 为原图清晰展示">
+                        <input
+                          v-model.number="draft.theme.backgroundBlur"
+                          type="range"
+                          min="0"
+                          max="24"
+                          step="1"
+                          class="w-full accent-primary"
+                        >
+                      </UFormField>
+                    </div>
+                  </div>
+
+                  <UFormField label="背景叠加纹理" hint="可叠加在预设 / 纯色 / 渐变 / 背景图之上">
                     <USelect
-                      v-model="draft.theme.buttonStyle"
-                      :items="buttonStyleOptions"
+                      v-model="draft.theme.backgroundPattern"
+                      :items="backgroundPatternOptions"
                       value-key="value"
                       label-key="label"
                       class="w-full"
                     />
                   </UFormField>
+                </div>
 
-                  <UFormField label="页面密度">
-                    <USelect
-                      v-model="draft.theme.layout"
-                      :items="layoutOptions"
-                      value-key="value"
-                      label-key="label"
-                      class="w-full"
-                    />
+                <!-- 3. Top Banner Cover & Avatar -->
+                <div class="space-y-4 rounded-xl border border-muted bg-default p-4">
+                  <p class="text-xs font-semibold uppercase tracking-wider text-muted">
+                    3. 顶部封面 Banner 与头像
+                  </p>
+
+                  <UFormField label="顶部封面图 URL (Banner)" hint="可选，展示在卡片顶部，头像将自动叠压其下缘">
+                    <div class="flex items-center gap-2">
+                      <UInput
+                        v-model="draft.theme.bannerImageUrl"
+                        placeholder="https://..."
+                        class="flex-1 font-mono"
+                      />
+                      <UButton
+                        v-if="draft.theme.bannerImageUrl"
+                        type="button"
+                        label="移除"
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        @click="draft.theme.bannerImageUrl = undefined"
+                      />
+                    </div>
                   </UFormField>
 
-                  <UFormField label="自定义高亮色" hint="留空用预设">
-                    <UInput
-                      v-model="draft.theme.accentColor"
-                      placeholder="#6366f1"
-                      class="w-full font-mono"
-                    />
-                  </UFormField>
+                  <div class="grid gap-4 sm:grid-cols-2">
+                    <UFormField label="封面高度">
+                      <USelect
+                        v-model="draft.theme.bannerHeight"
+                        :items="bannerHeightOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+
+                    <UFormField label="头像形状">
+                      <USelect
+                        v-model="draft.theme.avatarShape"
+                        :items="avatarShapeOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+                  </div>
+                </div>
+
+                <!-- 4. Card Surface, Geometry & Typography -->
+                <div class="space-y-4 rounded-xl border border-muted bg-default p-4">
+                  <p class="text-xs font-semibold uppercase tracking-wider text-muted">
+                    4. 卡片容器、排版与动效
+                  </p>
+
+                  <div class="grid gap-4 sm:grid-cols-2">
+                    <UFormField label="卡片材质">
+                      <USelect
+                        v-model="draft.theme.surfaceStyle"
+                        :items="surfaceStyleOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+
+                    <UFormField label="容器宽度" hint="大窗「桌面宽屏」可预览实际宽窄">
+                      <USelect
+                        v-model="draft.theme.cardMaxWidth"
+                        :items="cardMaxWidthOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+
+                    <UFormField label="卡片圆角">
+                      <USelect
+                        v-model="draft.theme.cardRadius"
+                        :items="cardRadiusOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+
+                    <UFormField label="卡片阴影">
+                      <USelect
+                        v-model="draft.theme.shadow"
+                        :items="shadowOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+
+                    <UFormField label="字体风格">
+                      <USelect
+                        v-model="draft.theme.fontFamily"
+                        :items="fontFamilyOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+
+                    <UFormField label="头部对齐方式">
+                      <USelect
+                        v-model="draft.theme.textAlign"
+                        :items="textAlignOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+
+                    <UFormField label="按钮圆角">
+                      <USelect
+                        v-model="draft.theme.buttonStyle"
+                        :items="buttonStyleOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+
+                    <UFormField label="按钮悬停动效">
+                      <USelect
+                        v-model="draft.theme.buttonHoverEffect"
+                        :items="buttonHoverOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+
+                    <UFormField label="内容密度">
+                      <USelect
+                        v-model="draft.theme.layout"
+                        :items="layoutOptions"
+                        value-key="value"
+                        label-key="label"
+                        class="w-full"
+                      />
+                    </UFormField>
+                  </div>
+                </div>
+
+                <!-- 5. Advanced Custom CSS -->
+                <div class="space-y-3 rounded-xl border border-muted bg-default p-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-xs font-semibold uppercase tracking-wider text-muted">
+                      5. 高级自定义 CSS
+                    </p>
+                    <span class="font-mono text-[11px] text-muted">
+                      {{ (draft.theme.customCss || '').length }} / 4000
+                    </span>
+                  </div>
+
+                  <p class="text-xs leading-relaxed text-muted">
+                    点击下方语义化类名即可快速插入规则块；预览和发布后 DOM 类名完全一致（系统会自动过滤 <code>&lt;/style&gt;</code> 与 <code>@import</code>）。
+                  </p>
+
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="sel in CARD_CUSTOM_CSS_SELECTORS"
+                      :key="sel"
+                      type="button"
+                      class="rounded-md border border-default bg-elevated px-2 py-0.5 font-mono text-[11px] text-default transition-colors hover:border-primary hover:text-primary"
+                      @click="appendCssSelector(sel)"
+                    >
+                      + {{ sel }}
+                    </button>
+                  </div>
+
+                  <UTextarea
+                    v-model="draft.theme.customCss"
+                    :rows="6"
+                    placeholder=".redirector-card { border-width: 2px; }&#10;.redirector-link { backdrop-filter: blur(8px); }"
+                    class="w-full font-mono text-xs"
+                  />
                 </div>
               </template>
 
@@ -1475,7 +1900,7 @@ async function deleteCurrentCard() {
         v-model:open="cardPreviewModalOpen"
         :title="`聚合卡片实时预览 · /${draft.slug || 'slug'}`"
         description="切换手机 / 桌面视口与主题，实时验证静态预渲染最终效果。"
-        :ui="{ content: 'sm:max-w-4xl' }"
+        :ui="{ content: 'sm:max-w-5xl' }"
       >
         <template #body>
           <div class="space-y-4">
@@ -1524,10 +1949,14 @@ async function deleteCurrentCard() {
             <div class="flex justify-center rounded-2xl border border-default bg-muted/40 p-4">
               <div
                 class="overflow-hidden rounded-3xl border border-default shadow-xl transition-all duration-200"
-                :class="cardPreviewViewport === 'mobile' ? 'w-full max-w-[390px]' : 'w-full max-w-2xl'"
+                :class="cardPreviewViewport === 'mobile' ? 'w-full max-w-[390px]' : 'w-full max-w-4xl'"
               >
                 <div class="max-h-[70vh] overflow-y-auto">
-                  <CardRenderer :card="draft" preview />
+                  <CardRenderer
+                    :card="draft"
+                    preview
+                    :full-width="cardPreviewViewport === 'desktop'"
+                  />
                 </div>
               </div>
             </div>
