@@ -22,6 +22,7 @@ import {
   type CardThemePreset,
   type SocialPlatform,
 } from '~~/shared/schemas/card'
+import { MUSIC_BRAND_ICONS } from '~~/shared/utils/brand-icons'
 import {
   CARD_CUSTOM_CSS_SELECTORS,
   CARD_GRADIENT_PRESETS,
@@ -69,6 +70,11 @@ function createEmptyCard(): CardConfig {
     bio: '',
     avatarUrl: undefined,
     badge: '',
+    audioPreview: {
+      url: undefined,
+      title: '',
+      artist: '',
+    },
     theme: createDefaultCardTheme('glass'),
     socials: [],
     links: [
@@ -78,6 +84,8 @@ function createEmptyCard(): CardConfig {
         subtitle: '点击访问',
         url: 'https://example.com',
         icon: 'i-lucide-arrow-up-right',
+        logoUrl: undefined,
+        actionText: '',
         badge: '',
         highlight: true,
         enabled: true,
@@ -100,6 +108,39 @@ function createEmptyCard(): CardConfig {
 }
 
 const draft = ref<CardConfig>(createEmptyCard())
+
+const audioPreviewUrl = computed({
+  get: () => draft.value.audioPreview?.url ?? '',
+  set: (val: string) => {
+    draft.value.audioPreview = {
+      title: draft.value.audioPreview?.title ?? '',
+      artist: draft.value.audioPreview?.artist ?? '',
+      url: val || undefined,
+    }
+  },
+})
+
+const audioPreviewArtist = computed({
+  get: () => draft.value.audioPreview?.artist ?? '',
+  set: (val: string) => {
+    draft.value.audioPreview = {
+      url: draft.value.audioPreview?.url,
+      title: draft.value.audioPreview?.title ?? '',
+      artist: val,
+    }
+  },
+})
+
+const audioPreviewTitle = computed({
+  get: () => draft.value.audioPreview?.title ?? '',
+  set: (val: string) => {
+    draft.value.audioPreview = {
+      url: draft.value.audioPreview?.url,
+      artist: draft.value.audioPreview?.artist ?? '',
+      title: val,
+    }
+  },
+})
 
 const editorTabs = computed(() => [
   { label: '基础信息', value: 'basic', icon: 'i-lucide-user' },
@@ -358,10 +399,12 @@ const buttonStyleOptions = [
 const layoutOptions = [
   { label: '标准舒展', value: 'centered' },
   { label: '紧凑模式', value: 'compact' },
+  { label: '媒体发行页 (Smart Link · 仿 Linkfire)', value: 'smartlink' },
 ]
 
 const backgroundTypeOptions: Array<{ label: string, value: CardBackgroundType, icon: string }> = [
   { label: '沿用预设', value: 'preset', icon: 'i-lucide-sparkles' },
+  { label: '封面模糊', value: 'cover-blur', icon: 'i-lucide-disc-3' },
   { label: '纯色', value: 'solid', icon: 'i-lucide-paint-bucket' },
   { label: '渐变', value: 'gradient', icon: 'i-lucide-blend' },
   { label: '背景图', value: 'image', icon: 'i-lucide-image' },
@@ -494,6 +537,16 @@ function selectCard(card: CardConfig) {
     ...createDefaultCardTheme(cloned.theme?.preset ?? 'minimal'),
     ...cloned.theme,
   }
+  cloned.audioPreview = {
+    url: cloned.audioPreview?.url,
+    title: cloned.audioPreview?.title ?? '',
+    artist: cloned.audioPreview?.artist ?? '',
+  }
+  cloned.links = (cloned.links ?? []).map(link => ({
+    ...link,
+    logoUrl: link.logoUrl,
+    actionText: link.actionText ?? '',
+  }))
   draft.value = cloned
   syncJsonTextFromDraft()
 }
@@ -521,11 +574,68 @@ function addLink() {
     subtitle: '',
     url: 'https://',
     icon: 'i-lucide-arrow-up-right',
+    logoUrl: undefined,
+    actionText: draft.value.theme.layout === 'smartlink' ? '播放' : '',
     badge: '',
     highlight: false,
     enabled: true,
   }
   draft.value.links.push(item)
+}
+
+function addBrandLink(brand: (typeof MUSIC_BRAND_ICONS)[number]) {
+  const item: CardLinkItem = {
+    id: `lnk_${Date.now().toString(36)}_${draft.value.links.length}`,
+    title: brand.label,
+    subtitle: '',
+    url: 'https://',
+    icon: brand.icon,
+    logoUrl: undefined,
+    actionText: brand.defaultActionText,
+    badge: '',
+    highlight: false,
+    enabled: true,
+  }
+  draft.value.links.push(item)
+}
+
+function enableSmartLinkMode() {
+  draft.value.renderMode = 'standard'
+  draft.value.theme.layout = 'smartlink'
+  draft.value.theme.backgroundType = 'cover-blur'
+  draft.value.theme.avatarShape = 'rounded'
+  if (draft.value.theme.preset === 'glass') {
+    draft.value.theme.preset = 'minimal'
+  }
+}
+
+function applySmartLinkStarter() {
+  enableSmartLinkMode()
+  if (!draft.value.title || draft.value.title === '新聚合卡片') {
+    draft.value.title = 'Artist Name\nNew Single Title\nEnglish Version'
+  }
+  if (!draft.value.subtitle || draft.value.subtitle.startsWith('@')) {
+    draft.value.subtitle = '选择音乐服务'
+  }
+  const ts = Date.now().toString(36)
+  draft.value.links = [
+    { id: `sl_${ts}_1`, title: 'Apple Music', subtitle: '', url: 'https://music.apple.com', icon: 'i-simple-icons-applemusic', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_2`, title: 'iTunes Store', subtitle: '', url: 'https://music.apple.com', icon: 'i-simple-icons-itunes', logoUrl: undefined, actionText: '下载', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_3`, title: 'Spotify', subtitle: '', url: 'https://open.spotify.com', icon: 'i-simple-icons-spotify', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_4`, title: 'YouTube', subtitle: '', url: 'https://youtube.com', icon: 'i-simple-icons-youtube', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_5`, title: 'YouTube Music', subtitle: '', url: 'https://music.youtube.com', icon: 'i-simple-icons-youtubemusic', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_6`, title: 'TIDAL', subtitle: '', url: 'https://tidal.com', icon: 'i-simple-icons-tidal', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_7`, title: 'Deezer', subtitle: '', url: 'https://deezer.com', icon: 'i-simple-icons-deezer', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+  ]
+  if (!draft.value.footerText || draft.value.footerText.startsWith('Powered by')) {
+    draft.value.footerText = 'This page may contain affiliate links.\n© All rights reserved.'
+  }
+  toast.add({
+    title: '已套用 Linkfire 媒体发行页模板',
+    description: '填上专辑封面图与音频试听直链后，背景会自动生成高斯模糊氛围光效。',
+    color: 'success',
+    icon: 'i-lucide-disc-3',
+  })
 }
 
 function moveLink(index: number, delta: -1 | 1) {
@@ -832,25 +942,34 @@ async function deleteCurrentCard() {
             <div class="space-y-5 p-5">
               <!-- Basic Info -->
               <template v-if="editorTab === 'basic'">
-                <div class="rounded-xl border border-muted bg-default p-3.5">
+                <div class="space-y-3 rounded-xl border border-muted bg-default p-3.5">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p class="text-xs font-semibold text-highlighted">
-                        页面渲染引擎
+                        页面模板与渲染引擎
                       </p>
                       <p class="text-xs text-muted">
-                        两种模式均在构建时静态预渲染，公开访问 0 Worker 额度。
+                        三种形态均纯静态编译分发，公开访问 0 Worker 额度。
                       </p>
                     </div>
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
                       <UButton
                         type="button"
-                        label="标准表单"
+                        label="标准名片"
                         icon="i-lucide-list"
                         size="xs"
-                        :color="draft.renderMode === 'standard' ? 'primary' : 'neutral'"
-                        :variant="draft.renderMode === 'standard' ? 'solid' : 'outline'"
-                        @click="setRenderMode('standard')"
+                        :color="draft.renderMode === 'standard' && draft.theme.layout !== 'smartlink' ? 'primary' : 'neutral'"
+                        :variant="draft.renderMode === 'standard' && draft.theme.layout !== 'smartlink' ? 'solid' : 'outline'"
+                        @click="draft.renderMode = 'standard'; if (draft.theme.layout === 'smartlink') draft.theme.layout = 'centered'"
+                      />
+                      <UButton
+                        type="button"
+                        label="媒体发行页 (Smart Link)"
+                        icon="i-lucide-disc-3"
+                        size="xs"
+                        :color="draft.renderMode === 'standard' && draft.theme.layout === 'smartlink' ? 'primary' : 'neutral'"
+                        :variant="draft.renderMode === 'standard' && draft.theme.layout === 'smartlink' ? 'solid' : 'outline'"
+                        @click="enableSmartLinkMode()"
                       />
                       <UButton
                         type="button"
@@ -862,6 +981,21 @@ async function deleteCurrentCard() {
                         @click="setRenderMode('json-render')"
                       />
                     </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center justify-between gap-2 border-t border-muted/70 pt-2.5">
+                    <span class="text-[11px] text-muted">
+                      想快速搭建仿 Linkfire 音乐 / 播客 / 媒体发行页（封面高斯模糊背景 + 音频试听 + 品牌服务列表）？
+                    </span>
+                    <UButton
+                      type="button"
+                      label="一键套用 Linkfire 发行页示例"
+                      icon="i-lucide-sparkles"
+                      color="primary"
+                      variant="soft"
+                      size="xs"
+                      @click="applySmartLinkStarter"
+                    />
                   </div>
                 </div>
 
@@ -898,8 +1032,18 @@ async function deleteCurrentCard() {
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-2">
-                  <UFormField label="展示标题" required>
-                    <UInput v-model="draft.title" placeholder="我的个人主页" class="w-full" />
+                  <UFormField
+                    :label="draft.theme.layout === 'smartlink' ? '展示标题（支持换行：歌手 / 曲目 / 版本）' : '展示标题'"
+                    required
+                  >
+                    <UTextarea
+                      v-if="draft.theme.layout === 'smartlink'"
+                      v-model="draft.title"
+                      :rows="3"
+                      placeholder="aespa&#10;KISS N TELL&#10;English Version"
+                      class="w-full"
+                    />
+                    <UInput v-else v-model="draft.title" placeholder="我的个人主页" class="w-full" />
                   </UFormField>
                   <UFormField label="认证徽章" hint="可选">
                     <UInput v-model="draft.badge" placeholder="Official / Creator" class="w-full" />
@@ -907,20 +1051,69 @@ async function deleteCurrentCard() {
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-2">
-                  <UFormField label="副标题 / Handle" hint="可选">
-                    <UInput v-model="draft.subtitle" placeholder="@handle" class="w-full" />
+                  <UFormField
+                    :label="draft.theme.layout === 'smartlink' ? '引导副标题' : '副标题 / Handle'"
+                    hint="可选"
+                  >
+                    <UInput
+                      v-model="draft.subtitle"
+                      :placeholder="draft.theme.layout === 'smartlink' ? '选择音乐服务' : '@handle'"
+                      class="w-full"
+                    />
                   </UFormField>
-                  <UFormField label="头像图片 URL" hint="可选，留空自动用首字母">
+                  <UFormField
+                    :label="draft.theme.layout === 'smartlink' ? '专辑 / 作品封面图 URL' : '头像图片 URL'"
+                    :hint="draft.theme.layout === 'smartlink' ? '将自动生成全屏高斯模糊氛围背景' : '可选，留空自动用首字母'"
+                  >
                     <UInput v-model="draft.avatarUrl" placeholder="https://..." class="w-full font-mono" />
                   </UFormField>
                 </div>
 
-                <UFormField label="个人简介 / 欢迎语">
-                  <UTextarea v-model="draft.bio" :rows="3" placeholder="简短介绍这个聚合页的内容..." class="w-full" />
+                <!-- Inline Audio Preview Player Config (Smart Link) -->
+                <div class="space-y-3 rounded-xl border border-muted bg-default p-4">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <UIcon name="i-lucide-headphones" class="size-4 text-primary" />
+                      <span class="text-xs font-semibold text-highlighted">封面内置音频试听播放器</span>
+                    </div>
+                    <UBadge
+                      :color="audioPreviewUrl ? 'success' : 'neutral'"
+                      variant="soft"
+                      size="xs"
+                      :label="audioPreviewUrl ? '已启用试听' : '可选'"
+                    />
+                  </div>
+                  <p class="text-[11px] leading-relaxed text-muted">
+                    在「媒体发行页 (Smart Link)」模式下，填入 MP3 / M4A / OGG 音频直链即可在封面上显示播放/暂停按钮、顶部进度条、曲目标签与实时计时器（纯静态 HTML5 Audio，0 Worker 额度）。
+                  </p>
+                  <UFormField label="音频试听直链 URL" hint="支持 https:// 或站内路径">
+                    <UInput
+                      v-model="audioPreviewUrl"
+                      placeholder="https://cdn.example.com/preview.mp3"
+                      class="w-full font-mono text-xs"
+                    />
+                  </UFormField>
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <UFormField label="左上角艺人名" hint="可选">
+                      <UInput v-model="audioPreviewArtist" placeholder="aespa" size="sm" class="w-full" />
+                    </UFormField>
+                    <UFormField label="左上角曲目名" hint="可选">
+                      <UInput v-model="audioPreviewTitle" placeholder="KISS N TELL..." size="sm" class="w-full" />
+                    </UFormField>
+                  </div>
+                </div>
+
+                <UFormField label="个人简介 / 欢迎语" hint="可选">
+                  <UTextarea v-model="draft.bio" :rows="2" placeholder="简短介绍这个聚合页的内容..." class="w-full" />
                 </UFormField>
 
-                <UFormField label="底部页脚文案" hint="可选">
-                  <UInput v-model="draft.footerText" placeholder="Powered by ..." class="w-full" />
+                <UFormField label="底部页脚 / 声明文案" hint="支持换行，可选">
+                  <UTextarea
+                    v-model="draft.footerText"
+                    :rows="2"
+                    placeholder="This page may contain affiliate links.&#10;Powered by ..."
+                    class="w-full"
+                  />
                 </UFormField>
               </template>
 
@@ -1236,9 +1429,9 @@ async function deleteCurrentCard() {
 
               <!-- Links Editor -->
               <template v-else-if="editorTab === 'links'">
-                <div class="flex items-center justify-between">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                   <p class="text-xs text-muted">
-                    卡片主体链接按钮，支持高亮主推样式、角标与顺序调整。
+                    卡片主体链接或音乐平台列表，支持自定义右侧按钮文案（如「播放」「下载」「Join」）与品牌 Logo。
                   </p>
                   <UButton
                     label="添加链接"
@@ -1248,8 +1441,27 @@ async function deleteCurrentCard() {
                   />
                 </div>
 
+                <!-- Quick-add Music & Media Platforms -->
+                <div class="space-y-1.5 rounded-xl border border-muted bg-default p-3">
+                  <p class="text-[11px] font-semibold text-muted">
+                    一键添加常用流媒体平台
+                  </p>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="brand in MUSIC_BRAND_ICONS"
+                      :key="brand.key"
+                      type="button"
+                      class="inline-flex items-center gap-1.5 rounded-lg border border-default bg-elevated px-2.5 py-1 text-xs font-medium text-default transition-colors hover:border-primary hover:text-primary"
+                      @click="addBrandLink(brand)"
+                    >
+                      <UIcon :name="brand.icon" class="size-3.5" :style="{ color: brand.color }" />
+                      + {{ brand.label }}
+                    </button>
+                  </div>
+                </div>
+
                 <div v-if="draft.links.length === 0" class="rounded-xl border border-dashed border-default p-6 text-center text-sm text-muted">
-                  暂无链接按钮，点击右上角「添加链接」。
+                  暂无链接按钮，点击右上角「添加链接」或上方流媒体平台快捷添加。
                 </div>
 
                 <div v-else class="space-y-3">
@@ -1289,11 +1501,16 @@ async function deleteCurrentCard() {
                     </div>
 
                     <div class="grid gap-3 sm:grid-cols-2">
-                      <UInput v-model="link.title" placeholder="按钮标题" size="sm" />
-                      <UInput v-model="link.subtitle" placeholder="副标题说明（可选）" size="sm" />
+                      <UInput v-model="link.title" placeholder="平台 / 按钮标题（如 Spotify）" size="sm" />
+                      <UInput v-model="link.actionText" placeholder="右侧按钮文案（如 播放 / 下载 / Join，可选）" size="sm" />
                     </div>
 
                     <UInput v-model="link.url" placeholder="https://... 或站内短链 /gh" size="sm" class="w-full font-mono" />
+
+                    <div class="grid gap-3 sm:grid-cols-2">
+                      <UInput v-model="link.subtitle" placeholder="副标题说明（可选）" size="sm" />
+                      <UInput v-model="link.logoUrl" placeholder="自定义品牌 Logo 图片 URL（可选，覆盖图标与标题）" size="sm" class="font-mono" />
+                    </div>
 
                     <div class="grid gap-3 sm:grid-cols-3">
                       <USelect
@@ -1458,7 +1675,7 @@ async function deleteCurrentCard() {
                     2. 页面背景与纹理
                   </p>
 
-                  <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div class="grid grid-cols-2 gap-2 sm:grid-cols-5">
                     <UButton
                       v-for="opt in backgroundTypeOptions"
                       :key="opt.value"
@@ -1472,6 +1689,13 @@ async function deleteCurrentCard() {
                       @click="setBackgroundType(opt.value)"
                     />
                   </div>
+
+                  <p
+                    v-if="draft.theme.backgroundType === 'cover-blur'"
+                    class="rounded-lg border border-muted bg-elevated px-3 py-2 text-xs text-muted"
+                  >
+                    将自动提取「基础信息」中的封面/头像图生成全屏高斯模糊氛围背景（仿 Linkfire 效果）；如尚未填写封面图则回退当前预设背景。
+                  </p>
 
                   <UFormField
                     v-if="draft.theme.backgroundType === 'solid'"

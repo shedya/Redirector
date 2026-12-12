@@ -4,6 +4,7 @@ import type { DomainAnalytics, DomainConfigRecord, PublicDomainConfig } from '..
 import type { RedirectRule } from '../schemas/route'
 import type { SystemSettingsRecord } from '../schemas/settings'
 import { hasAnyAnalyticsProvider, isSafeAnalyticsHttpUrl, isValidGa4MeasurementId, mergeDomainAnalytics, resolveDomainAnalytics } from './analytics'
+import { findBrandIconMeta, getBrandIconColor } from './brand-icons'
 import {
   CARD_AVATAR_RADIUS_PX,
   CARD_BANNER_HEIGHT_PX,
@@ -93,6 +94,11 @@ function isExternalHref(href: string): boolean {
 }
 
 function renderInlineIconSvg(iconName?: string | null, size = 18): string {
+  const brand = findBrandIconMeta(iconName)
+  if (brand) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${brand.svgBody}</svg>`
+  }
+
   const key = (iconName || '').trim().toLowerCase()
   const baseAttr = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`
 
@@ -102,7 +108,13 @@ function renderInlineIconSvg(iconName?: string | null, size = 18): string {
   if (key.endsWith('-x') || key === 'x') {
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`
   }
-  if (key.includes('youtube') || key.includes('play')) {
+  if (key.includes('disc') || key.includes('music')) {
+    return `<svg ${baseAttr}><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/><path d="M6 12c0-1.7.7-3.2 1.8-4.2"/><path d="M18 12c0 1.7-.7 3.2-1.8 4.2"/></svg>`
+  }
+  if (key.includes('headphones')) {
+    return `<svg ${baseAttr}><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>`
+  }
+  if (key.includes('play')) {
     return `<svg ${baseAttr}><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"/></svg>`
   }
   if (key.includes('mail')) {
@@ -179,6 +191,7 @@ function buildCardRuntimeScript(params: {
   slug: string
   analytics: DomainAnalytics
   enableAnalytics: boolean
+  hasAudioPreview?: boolean
 }): string {
   const hasPostHog = params.enableAnalytics
     && Boolean(params.analytics.posthog.apiKey && isSafeAnalyticsHttpUrl(params.analytics.posthog.apiHost))
@@ -212,6 +225,20 @@ function buildCardRuntimeScript(params: {
   }
   else {
     lines.push('function track(){}')
+  }
+
+  if (params.hasAudioPreview) {
+    lines.push(
+      'var audio=document.getElementById("r-audio");var aBtn=document.getElementById("r-audio-btn");var aBar=document.getElementById("r-audio-bar");var aTime=document.getElementById("r-audio-time");',
+      'function fmtTime(sec){var s=Math.max(0,Math.floor(isFinite(sec)?sec:0));return Math.floor(s/60)+":"+(s%60<10?"0":"")+(s%60);}',
+      'if(audio&&aBtn){',
+      '  aBtn.addEventListener("click",function(){if(audio.paused){audio.play().catch(function(){});}else{audio.pause();}});',
+      '  audio.addEventListener("play",function(){aBtn.classList.add("is-playing");aBtn.setAttribute("aria-label","暂停试听");});',
+      '  audio.addEventListener("pause",function(){aBtn.classList.remove("is-playing");aBtn.setAttribute("aria-label","播放试听");});',
+      '  audio.addEventListener("timeupdate",function(){if(aTime)aTime.textContent=fmtTime(audio.currentTime);if(aBar&&audio.duration)aBar.style.width=Math.min(100,(audio.currentTime/audio.duration)*100)+"%";});',
+      '  audio.addEventListener("ended",function(){aBtn.classList.remove("is-playing");if(aBar)aBar.style.width="0%";if(aTime)aTime.textContent="0:00";});',
+      '}',
+    )
   }
 
   lines.push(
@@ -476,13 +503,28 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
 
   const radius = RADIUS_MAP[card.theme.buttonStyle] ?? '12px'
   const isCompact = card.theme.layout === 'compact'
+  const isJsonRender = card.renderMode === 'json-render' && Boolean(card.jsonSpec?.root && card.jsonSpec.elements)
+  const isSmartLink = card.theme.layout === 'smartlink' && !isJsonRender
   const isLeftAlign = card.theme.textAlign === 'left'
+  const avatarSrc = sanitizeCardImageUrl(card.avatarUrl)
+  const bannerUrl = sanitizeCardImageUrl(card.theme.bannerImageUrl)
+  const audioUrl = sanitizeCardImageUrl(card.audioPreview?.url)
+
   const bgType = card.theme.backgroundType ?? 'preset'
   const safeBgColor = sanitizeCardHexColor(card.theme.backgroundColor)
   const safeBgGradient = sanitizeCardGradient(card.theme.backgroundGradient)
-  const safeBgImageUrl = bgType === 'image' ? sanitizeCardImageUrl(card.theme.backgroundImageUrl) : null
-  const bgBlur = Math.max(0, Math.min(24, card.theme.backgroundBlur ?? 0))
-  const bgOverlayOpacity = Math.max(0, Math.min(90, card.theme.backgroundOverlayOpacity ?? 35)) / 100
+  const isCoverBlur = bgType === 'cover-blur' || (isSmartLink && bgType === 'preset' && Boolean(avatarSrc))
+  const safeBgImageUrl = bgType === 'image'
+    ? sanitizeCardImageUrl(card.theme.backgroundImageUrl)
+    : isCoverBlur
+      ? (avatarSrc || bannerUrl || sanitizeCardImageUrl(card.theme.backgroundImageUrl))
+      : null
+  const bgBlur = isCoverBlur
+    ? Math.max(36, card.theme.backgroundBlur ?? 0)
+    : Math.max(0, Math.min(24, card.theme.backgroundBlur ?? 0))
+  const bgOverlayCss = isCoverBlur
+    ? (palette.isDark ? 'rgba(9,9,11,0.56)' : 'rgba(244,245,249,0.46)')
+    : `rgba(0,0,0,${Math.max(0, Math.min(90, card.theme.backgroundOverlayOpacity ?? 35)) / 100})`
 
   let pageBgCss = palette.pageBg
   if (bgType === 'solid' && safeBgColor) {
@@ -492,7 +534,10 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     pageBgCss = safeBgGradient
   }
 
-  const patternStyles = buildCardPatternCss(card.theme.backgroundPattern, palette.isDark || Boolean(safeBgImageUrl))
+  const patternStyles = buildCardPatternCss(
+    card.theme.backgroundPattern,
+    palette.isDark || (Boolean(safeBgImageUrl) && !isCoverBlur),
+  )
   const hasPattern = Object.keys(patternStyles).length > 0
   const patternInlineStyle = hasPattern
     ? Object.entries(patternStyles)
@@ -501,20 +546,32 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     : ''
 
   const surfaceStyle = card.theme.surfaceStyle ?? 'default'
-  const cardMaxWidth = CARD_MAX_WIDTH_PX[card.theme.cardMaxWidth ?? 'md'] ?? CARD_MAX_WIDTH_PX.md
+  const widthKey = card.theme.cardMaxWidth ?? 'md'
+  const cardMaxWidth = isSmartLink && widthKey === 'md'
+    ? '400px'
+    : (CARD_MAX_WIDTH_PX[widthKey] ?? CARD_MAX_WIDTH_PX.md)
+  const radiusKey = card.theme.cardRadius ?? 'lg'
   const cardRadius = surfaceStyle === 'frameless'
     ? '0px'
-    : (CARD_RADIUS_PX[card.theme.cardRadius ?? 'lg'] ?? CARD_RADIUS_PX.lg)
+    : (isSmartLink && radiusKey === 'lg' ? '14px' : (CARD_RADIUS_PX[radiusKey] ?? CARD_RADIUS_PX.lg))
   const shadowKey = card.theme.shadow ?? 'md'
   const cardShadow = (surfaceStyle === 'frameless' || surfaceStyle === 'outline')
     ? 'none'
-    : (shadowKey === 'md' ? palette.cardShadow : (CARD_SHADOW_CSS[shadowKey] ?? palette.cardShadow))
+    : (shadowKey === 'md'
+        ? (isSmartLink ? '0 14px 36px -8px rgba(15,23,42,0.14)' : palette.cardShadow)
+        : (CARD_SHADOW_CSS[shadowKey] ?? palette.cardShadow))
   const fontStack = CARD_FONT_STACK[card.theme.fontFamily ?? 'sans'] ?? CARD_FONT_STACK.sans
-  const bannerUrl = sanitizeCardImageUrl(card.theme.bannerImageUrl)
   const bannerHeight = CARD_BANNER_HEIGHT_PX[card.theme.bannerHeight ?? 'md'] ?? CARD_BANNER_HEIGHT_PX.md
   const avatarRadius = CARD_AVATAR_RADIUS_PX[card.theme.avatarShape ?? 'circle'] ?? CARD_AVATAR_RADIUS_PX.circle
+  const smartLinkCoverRadius = card.theme.avatarShape === 'circle'
+    ? '12px'
+    : (CARD_AVATAR_RADIUS_PX[card.theme.avatarShape ?? 'rounded'] ?? '12px')
 
-  let cardSurfaceCss = `background:var(--card-bg);border:1px solid var(--card-border);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)`
+  let cardSurfaceCss = isSmartLink
+    ? (palette.isDark
+        ? 'background:rgba(24,24,27,0.92);border:1px solid rgba(255,255,255,0.08);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)'
+        : 'background:#ffffff;border:1px solid rgba(15,23,42,0.06);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)')
+    : `background:var(--card-bg);border:1px solid var(--card-border);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)`
   if (surfaceStyle === 'solid') {
     cardSurfaceCss = palette.isDark
       ? 'background:#18181b;border:1px solid #27272a'
@@ -523,7 +580,7 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
   else if (surfaceStyle === 'glass') {
     cardSurfaceCss = palette.isDark
       ? 'background:rgba(24,24,27,0.62);border:1px solid rgba(255,255,255,0.14);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)'
-      : 'background:rgba(255,255,255,0.7);border:1px solid rgba(255,255,255,0.88);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)'
+      : 'background:rgba(255,255,255,0.74);border:1px solid rgba(255,255,255,0.88);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)'
   }
   else if (surfaceStyle === 'outline') {
     cardSurfaceCss = palette.isDark
@@ -555,71 +612,148 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     ? buildAnalyticsHeadHtml(resolvedAnalytics, options.domain)
     : ''
 
-  const metaTitle = card.seo.metaTitle?.trim() || `${card.title} · ${options.domain}`
-  const metaDesc = card.seo.metaDescription?.trim() || card.bio || card.subtitle || `${card.title} 聚合页`
-  const ogImage = sanitizeCardImageUrl(card.seo.ogImage) || bannerUrl || sanitizeCardImageUrl(card.avatarUrl)
+  const metaTitle = card.seo.metaTitle?.trim() || `${card.title.replace(/\s+/g, ' ')} · ${options.domain}`
+  const metaDesc = card.seo.metaDescription?.trim() || card.bio || card.subtitle || `${card.title.replace(/\s+/g, ' ')} 聚合页`
+  const ogImage = sanitizeCardImageUrl(card.seo.ogImage) || avatarSrc || bannerUrl
 
   const bannerHtml = bannerUrl
     ? `<div class="card-banner redirector-banner${surfaceStyle === 'frameless' ? ' is-frameless' : ''}"><img src="${escapeHtml(bannerUrl)}" alt="${escapeHtml(card.title)}" loading="eager"></div>`
     : ''
 
-  let bodyInner = ''
-  if (card.renderMode === 'json-render' && card.jsonSpec?.root && card.jsonSpec.elements) {
-    bodyInner = renderJsonRenderTree(
-      card.jsonSpec as { root: string, elements: Record<string, JsonSpecElement> },
-      radius,
-    )
-  }
-  else {
-    const avatarSrc = sanitizeCardImageUrl(card.avatarUrl)
-    const avatarOverlapClass = bannerUrl ? ' has-banner' : ''
-    const avatarHtml = avatarSrc
-      ? `<img class="avatar redirector-avatar${avatarOverlapClass}" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(card.title)}" loading="eager">`
-      : `<div class="avatar avatar-fallback redirector-avatar${avatarOverlapClass}">${escapeHtml(getInitials(card.title))}</div>`
+  const socialsHtml = card.socials.length > 0
+    ? `<nav class="socials${isLeftAlign ? ' socials-left' : ''}${isSmartLink ? ' sl-socials' : ''}" aria-label="Social links">${card.socials.map((s) => {
+        const href = sanitizeHref(s.url)
+        const meta = SOCIAL_PLATFORM_META[s.platform]
+        const label = s.label?.trim() || meta?.label || s.platform
+        const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
+        return `<a class="social-btn redirector-social" href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" data-track-link="1" data-track-title="${escapeHtml(label)}"${ext}>${renderInlineIconSvg(meta?.icon || s.platform, isSmartLink ? 15 : 18)}</a>`
+      }).join('')}</nav>`
+    : ''
 
-    const socialsHtml = card.socials.length > 0
-      ? `<nav class="socials${isLeftAlign ? ' socials-left' : ''}" aria-label="Social links">${card.socials.map((s) => {
-          const href = sanitizeHref(s.url)
-          const meta = SOCIAL_PLATFORM_META[s.platform]
-          const label = s.label?.trim() || meta?.label || s.platform
-          const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
-          return `<a class="social-btn redirector-social" href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" data-track-link="1" data-track-title="${escapeHtml(label)}"${ext}>${renderInlineIconSvg(meta?.icon || s.platform, 18)}</a>`
-        }).join('')}</nav>`
+  const footerHtml = card.footerText?.trim()
+    ? `<footer class="card-footer${isSmartLink ? ' sl-footer' : ''} redirector-footer">${escapeHtml(card.footerText.trim())}</footer>`
+    : ''
+
+  const slCtaRadius = card.theme.buttonStyle === 'pill' ? '9999px' : card.theme.buttonStyle === 'sharp' ? '4px' : '7px'
+
+  let mainShellHtml = ''
+  if (isSmartLink) {
+    const coverImgHtml = avatarSrc
+      ? `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(card.title)}" loading="eager">`
+      : `<div class="sl-cover-fallback">${renderInlineIconSvg('disc', 44)}<span>${escapeHtml(getInitials(card.title))}</span></div>`
+
+    const audioArtist = card.audioPreview?.artist?.trim() || ''
+    const audioTitle = card.audioPreview?.title?.trim() || ''
+    const audioBadgeHtml = (audioArtist || audioTitle)
+      ? `<div class="sl-audio-badge">${audioArtist ? `<div class="sl-audio-artist">${escapeHtml(audioArtist)}</div>` : ''}${audioTitle ? `<div class="sl-audio-title">${escapeHtml(audioTitle)}</div>` : ''}</div>`
+      : '<span></span>'
+
+    const audioOverlayHtml = audioUrl
+      ? `<audio id="r-audio" src="${escapeHtml(audioUrl)}" preload="metadata"></audio>
+        <div class="sl-audio-track"><div id="r-audio-bar" class="sl-audio-bar" style="background:${customAccent || '#ff4d2d'}"></div></div>
+        <div class="sl-audio-top">${audioBadgeHtml}<span id="r-audio-time" class="sl-audio-time">0:00</span></div>
+        <button id="r-audio-btn" type="button" class="sl-audio-btn" aria-label="播放试听">
+          <svg class="ic-play" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>
+          <svg class="ic-pause" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+        </button>`
       : ''
 
-    const linksHtml = card.links.filter(l => l.enabled !== false).map((link) => {
+    const slRowsHtml = card.links.filter(l => l.enabled !== false).map((link) => {
       const href = sanitizeHref(link.url)
       const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
-      return `<a class="link-btn redirector-link${link.highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
-        <span class="link-icon">${renderInlineIconSvg(link.icon, 18)}</span>
-        <span class="link-body">
-          <span class="link-title">${escapeHtml(link.title)}${link.badge ? `<span class="link-badge">${escapeHtml(link.badge)}</span>` : ''}</span>
-          ${link.subtitle ? `<span class="link-sub">${escapeHtml(link.subtitle)}</span>` : ''}
-        </span>
-        <span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 15)}</span>
+      const logoSrc = sanitizeCardImageUrl(link.logoUrl)
+      const brandColor = !link.highlight ? getBrandIconColor(link.icon, palette.isDark) : undefined
+      const ctaLabel = link.actionText?.trim() || findBrandIconMeta(link.icon)?.defaultActionText || '播放'
+      const leftHtml = logoSrc
+        ? `<img class="sl-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(link.title)}" loading="lazy">`
+        : `<span class="sl-icon"${brandColor ? ` style="color:${brandColor}"` : ''}>${renderInlineIconSvg(link.icon || 'music', 24)}</span>
+          <span class="sl-meta">
+            <span class="sl-name">${escapeHtml(link.title)}${link.badge ? `<span class="badge">${escapeHtml(link.badge)}</span>` : ''}</span>
+            ${link.subtitle ? `<span class="sl-sub">${escapeHtml(link.subtitle)}</span>` : ''}
+          </span>`
+      return `<a class="sl-row redirector-link" href="${escapeHtml(href)}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
+        <span class="sl-left">${leftHtml}</span>
+        <span class="sl-cta${link.highlight ? ' is-hl' : ''}" style="border-radius:${slCtaRadius}">${escapeHtml(ctaLabel)}</span>
       </a>`
     }).join('')
 
-    bodyInner = `
-      <header class="profile${isLeftAlign ? ' profile-align-left' : ''}">
-        ${avatarHtml}
-        <div class="profile-meta">
-          <div class="title-row"><h1 class="redirector-title">${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
-          ${card.subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(card.subtitle)}</p>` : ''}
-          ${card.bio ? `<p class="bio redirector-bio">${escapeHtml(card.bio)}</p>` : ''}
-        </div>
-      </header>
-      ${socialsHtml}
-      <div class="links-list">${linksHtml}</div>
-    `
+    mainShellHtml = `<main class="shell sl-shell redirector-card-shell">
+  <div class="sl-cover redirector-avatar">${coverImgHtml}${audioOverlayHtml}</div>
+  <header class="sl-head${isLeftAlign ? ' is-left' : ''}">
+    <div class="title-row"><h1 class="redirector-title">${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
+    ${card.subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(card.subtitle)}</p>` : ''}
+    ${card.bio ? `<p class="bio redirector-bio">${escapeHtml(card.bio)}</p>` : ''}
+    ${socialsHtml}
+  </header>
+  <article class="card sl-card redirector-card">
+    ${bannerHtml}
+    <nav class="sl-list" aria-label="Services">${slRowsHtml}</nav>
+  </article>
+  ${footerHtml}
+</main>`
+  }
+  else {
+    let bodyInner = ''
+    if (isJsonRender && card.jsonSpec) {
+      bodyInner = renderJsonRenderTree(
+        card.jsonSpec as { root: string, elements: Record<string, JsonSpecElement> },
+        radius,
+      )
+    }
+    else {
+      const avatarOverlapClass = bannerUrl ? ' has-banner' : ''
+      const avatarHtml = avatarSrc
+        ? `<img class="avatar redirector-avatar${avatarOverlapClass}" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(card.title)}" loading="eager">`
+        : `<div class="avatar avatar-fallback redirector-avatar${avatarOverlapClass}">${escapeHtml(getInitials(card.title))}</div>`
+
+      const linksHtml = card.links.filter(l => l.enabled !== false).map((link) => {
+        const href = sanitizeHref(link.url)
+        const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
+        const logoSrc = sanitizeCardImageUrl(link.logoUrl)
+        const brandColor = !link.highlight ? getBrandIconColor(link.icon, palette.isDark) : undefined
+        const iconHtml = logoSrc
+          ? `<img class="link-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(link.title)}" loading="lazy">`
+          : renderInlineIconSvg(link.icon, 18)
+        const rightHtml = link.actionText?.trim()
+          ? `<span class="link-cta${link.highlight ? ' is-hl' : ''}">${escapeHtml(link.actionText.trim())}</span>`
+          : `<span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 15)}</span>`
+        return `<a class="link-btn redirector-link${link.highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
+          <span class="link-icon"${brandColor ? ` style="color:${brandColor}"` : ''}>${iconHtml}</span>
+          <span class="link-body">
+            <span class="link-title">${escapeHtml(link.title)}${link.badge ? `<span class="link-badge">${escapeHtml(link.badge)}</span>` : ''}</span>
+            ${link.subtitle ? `<span class="link-sub">${escapeHtml(link.subtitle)}</span>` : ''}
+          </span>
+          ${rightHtml}
+        </a>`
+      }).join('')
+
+      bodyInner = `
+        <header class="profile${isLeftAlign ? ' profile-align-left' : ''}">
+          ${avatarHtml}
+          <div class="profile-meta">
+            <div class="title-row"><h1 class="redirector-title">${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
+            ${card.subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(card.subtitle)}</p>` : ''}
+            ${card.bio ? `<p class="bio redirector-bio">${escapeHtml(card.bio)}</p>` : ''}
+          </div>
+        </header>
+        ${socialsHtml}
+        <div class="links-list">${linksHtml}</div>
+      `
+    }
+
+    mainShellHtml = `<main class="shell redirector-card-shell">
+  <article class="card redirector-card">
+    ${bannerHtml}
+    <div class="card-body">
+      ${bodyInner}
+      ${footerHtml}
+    </div>
+  </article>
+</main>`
   }
 
-  const footerHtml = card.footerText?.trim()
-    ? `<footer class="card-footer redirector-footer">${escapeHtml(card.footerText.trim())}</footer>`
-    : ''
-
   const bgImageLayerHtml = safeBgImageUrl
-    ? `<div class="bg-layer" aria-hidden="true"><div class="bg-image" style="background-image:${escapeHtml(formatCssUrlValue(safeBgImageUrl))};${bgBlur > 0 ? `filter:blur(${bgBlur}px);transform:scale(1.06);` : ''}"></div><div class="bg-scrim" style="background:rgba(0,0,0,${bgOverlayOpacity})"></div></div>`
+    ? `<div class="bg-layer" aria-hidden="true"><div class="bg-image" style="background-image:${escapeHtml(formatCssUrlValue(safeBgImageUrl))};${bgBlur > 0 ? `filter:blur(${bgBlur}px)${isCoverBlur ? ' saturate(1.22)' : ''};transform:scale(${isCoverBlur ? '1.22' : '1.06'});` : ''}"></div><div class="bg-scrim" style="background:${bgOverlayCss}"></div></div>`
     : ''
 
   const patternLayerHtml = hasPattern
@@ -631,7 +765,14 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     slug: card.slug,
     analytics: resolvedAnalytics,
     enableAnalytics,
+    hasAudioPreview: Boolean(isSmartLink && audioUrl),
   })
+
+  const slDivider = palette.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'
+  const slRowHover = palette.isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.025)'
+  const slCtaBg = palette.isDark ? 'rgba(255,255,255,0.12)' : '#e9eef5'
+  const slCtaHover = palette.isDark ? 'rgba(255,255,255,0.2)' : '#dce3ef'
+  const slCtaText = palette.isDark ? '#f4f4f5' : '#1e293b'
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -647,7 +788,7 @@ ${ogImage ? `<meta property="og:image" content="${escapeHtml(ogImage)}">` : ''}
 ${card.seo.noindex ? '<meta name="robots" content="noindex,nofollow">' : ''}
 ${analyticsHead}
 <style>
-:root{--accent:${accent};--avatar-bg:${avatarBg};--card-bg:${palette.cardBg};--card-border:${palette.cardBorder};--title:${palette.titleColor};--sub:${palette.subtitleColor};--bio:${palette.bioColor};--link-bg:${palette.linkBg};--link-hover:${palette.linkHoverBg};--link-text:${palette.linkText};--link-border:${palette.linkBorder};--hl-bg:${hlBg};--hl-hover:${hlHoverBg};--hl-text:${hlText};--hl-border:${hlBorder};--hl-shadow:${palette.hlShadow};--social-bg:${palette.socialBg};--social-hover:${palette.socialHoverBg};--social-text:${palette.socialText};--social-border:${palette.socialBorder};--footer:${palette.footerColor};--badge-bg:${palette.badgeBg};--badge-text:${palette.badgeText};--badge-border:${palette.badgeBorder};--muted:${palette.mutedSurface}}
+:root{--accent:${accent};--avatar-bg:${avatarBg};--card-bg:${palette.cardBg};--card-border:${palette.cardBorder};--title:${palette.titleColor};--sub:${palette.subtitleColor};--bio:${palette.bioColor};--link-bg:${palette.linkBg};--link-hover:${palette.linkHoverBg};--link-text:${palette.linkText};--link-border:${palette.linkBorder};--hl-bg:${hlBg};--hl-hover:${hlHoverBg};--hl-text:${hlText};--hl-border:${hlBorder};--hl-shadow:${palette.hlShadow};--social-bg:${palette.socialBg};--social-hover:${palette.socialHoverBg};--social-text:${palette.socialText};--social-border:${palette.socialBorder};--footer:${palette.footerColor};--badge-bg:${palette.badgeBg};--badge-text:${palette.badgeText};--badge-border:${palette.badgeBorder};--muted:${palette.mutedSurface};--sl-divider:${slDivider};--sl-row-hover:${slRowHover};--sl-cta-bg:${slCtaBg};--sl-cta-hover:${slCtaHover};--sl-cta-text:${slCtaText}}
 *{box-sizing:border-box}
 body{margin:0;position:relative;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:${isCompact ? '20px 14px' : '32px 16px'};font-family:${fontStack};background:${pageBgCss};color:${palette.pageText};-webkit-font-smoothing:antialiased;overflow-x:clip}
 .bg-layer,.bg-pattern{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
@@ -669,14 +810,16 @@ body{margin:0;position:relative;min-height:100dvh;display:flex;align-items:cente
 .profile-meta{min-width:0}
 .title-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
 .profile-left .title-row{justify-content:flex-start}
-h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weight:700;color:var(--title);letter-spacing:-.01em}
+h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weight:700;color:var(--title);letter-spacing:-.01em;white-space:pre-line}
 .subtitle{margin:4px 0 0;font-size:13px;font-weight:500;color:var(--sub)}
 .bio{margin:8px 0 0;font-size:14px;line-height:1.6;color:var(--bio);white-space:pre-line}
 .badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:9999px;background:var(--badge-bg);color:var(--badge-text);border:1px solid var(--badge-border)}
 .badge-accent{background:var(--accent);color:#fff;border-color:transparent}
 .socials{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}
 .socials-left{justify-content:flex-start}
+.sl-socials{margin:12px 0 0}
 .social-btn{width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;text-decoration:none;background:var(--social-bg);color:var(--social-text);border:1px solid var(--social-border);transition:transform .15s ease,background .15s ease}
+.sl-socials .social-btn{width:34px;height:34px}
 .social-btn:hover{background:var(--social-hover);transform:translateY(-2px)}
 .links-list{display:flex;flex-direction:column;gap:10px}
 .link-btn,.jr-action{width:100%;display:flex;align-items:center;gap:12px;padding:${isCompact ? '11px 14px' : '13px 15px'};text-decoration:none;background:var(--link-bg);color:var(--link-text);border:1px solid var(--link-border);transition:transform .15s ease,background .15s ease,box-shadow .15s ease,filter .15s ease;cursor:pointer;font:inherit;text-align:left}
@@ -685,12 +828,50 @@ h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weigh
 .link-btn.is-hl:hover,.jr-tile.is-hl:hover,.jr-action-solid:hover{background:var(--hl-hover)}
 .jr-action-outline{background:transparent}
 .link-icon{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--muted);flex-shrink:0}
+.link-logo{width:20px;height:20px;object-fit:contain}
 .is-hl .link-icon,.jr-action-solid .link-icon{background:rgba(255,255,255,0.18)}
 .link-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .link-title{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .link-sub{font-size:12px;opacity:.72;line-height:1.4;overflow:hidden;text-overflow:ellipsis}
 .link-badge{font-size:10px;font-weight:700;padding:1px 6px;border-radius:9999px;background:var(--muted);letter-spacing:.02em}
 .link-arrow{opacity:.55;flex-shrink:0;display:grid;place-items:center}
+.link-cta{flex-shrink:0;font-size:12px;font-weight:600;padding:5px 11px;border-radius:6px;background:var(--sl-cta-bg);color:var(--sl-cta-text)}
+.link-cta.is-hl{background:rgba(255,255,255,0.2);color:#fff}
+.sl-shell{display:flex;flex-direction:column;align-items:center}
+.sl-cover{position:relative;width:216px;height:216px;border-radius:${smartLinkCoverRadius};overflow:hidden;box-shadow:0 18px 40px -10px rgba(0,0,0,0.3);flex-shrink:0}
+.sl-cover img{display:block;width:100%;height:100%;object-fit:cover}
+.sl-cover-fallback{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:var(--avatar-bg);color:#fff;font-size:18px;font-weight:700}
+.sl-audio-track{position:absolute;top:0;left:0;right:0;height:3px;background:rgba(0,0,0,0.35)}
+.sl-audio-bar{height:100%;width:0%;transition:width .15s linear}
+.sl-audio-top{position:absolute;top:8px;left:8px;right:8px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;pointer-events:none}
+.sl-audio-badge{max-width:66%;background:rgba(0,0,0,0.68);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;padding:5px 9px;border-radius:8px;text-align:left}
+.sl-audio-artist{font-size:10px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.sl-audio-title{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25;margin-top:2px}
+.sl-audio-time{background:rgba(0,0,0,0.68);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:500;padding:4px 8px;border-radius:6px}
+.sl-audio-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:12px;border:1.5px solid rgba(255,255,255,0.65);background:rgba(0,0,0,0.42);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;display:grid;place-items:center;cursor:pointer;transition:transform .15s ease,background .15s ease;box-shadow:0 8px 24px rgba(0,0,0,0.28)}
+.sl-audio-btn:hover{background:rgba(0,0,0,0.58);transform:translate(-50%,-50%) scale(1.05)}
+.sl-audio-btn .ic-pause{display:none}
+.sl-audio-btn.is-playing .ic-play{display:none}
+.sl-audio-btn.is-playing .ic-pause{display:block}
+.sl-head{width:100%;margin-top:16px;padding:0 8px;text-align:center}
+.sl-head.is-left{text-align:left}
+.sl-head.is-left .title-row{justify-content:flex-start}
+.sl-head h1{font-size:20px;font-weight:800;line-height:1.3}
+.sl-card{width:100%;margin-top:20px}
+.sl-list{display:flex;flex-direction:column}
+.sl-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;text-decoration:none;color:var(--title);transition:background .15s ease}
+.sl-row+.sl-row{border-top:1px solid var(--sl-divider)}
+.sl-row:hover{background:var(--sl-row-hover)}
+.sl-left{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.sl-logo{height:28px;max-width:155px;object-fit:contain;flex-shrink:0}
+.sl-icon{width:32px;height:32px;display:grid;place-items:center;flex-shrink:0}
+.sl-meta{min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left}
+.sl-name{font-size:15px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-sub{font-size:11px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-cta{flex-shrink:0;font-size:12px;font-weight:600;padding:7px 14px;background:var(--sl-cta-bg);color:var(--sl-cta-text);transition:background .15s ease}
+.sl-row:hover .sl-cta:not(.is-hl){background:var(--sl-cta-hover)}
+.sl-cta.is-hl{background:var(--hl-bg);color:var(--hl-text)}
+.sl-footer{margin-top:18px;font-size:11px;line-height:1.6;max-width:92%}
 .jr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .jr-grid-1{grid-template-columns:1fr}
 .jr-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -733,7 +914,7 @@ h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weigh
 .jr-divider{border:0;border-top:1px solid var(--link-border);margin:6px 0}
 .jr-divider-labeled{display:flex;align-items:center;gap:10px;color:var(--footer);font-size:11px;margin:4px 0}
 .jr-divider-labeled::before,.jr-divider-labeled::after{content:"";flex:1;height:1px;background:var(--link-border)}
-.card-footer{margin-top:20px;text-align:center;font-size:12px;color:var(--footer)}
+.card-footer{margin-top:20px;text-align:center;font-size:12px;color:var(--footer);white-space:pre-line}
 .r-toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,16px);background:#18181b;color:#fff;padding:8px 16px;border-radius:9999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:20}
 .r-toast.show{opacity:1;transform:translate(-50%,0)}
 ${sanitizedCustomCss ? `\n/* Custom CSS */\n${sanitizedCustomCss}` : ''}
@@ -742,15 +923,7 @@ ${sanitizedCustomCss ? `\n/* Custom CSS */\n${sanitizedCustomCss}` : ''}
 <body class="redirector-card-page">
 ${bgImageLayerHtml}
 ${patternLayerHtml}
-<main class="shell redirector-card-shell">
-  <article class="card redirector-card">
-    ${bannerHtml}
-    <div class="card-body">
-      ${bodyInner}
-      ${footerHtml}
-    </div>
-  </article>
-</main>
+${mainShellHtml}
 <div id="r-toast" class="r-toast" role="status" aria-live="polite"></div>
 ${runtimeScript}
 </body>

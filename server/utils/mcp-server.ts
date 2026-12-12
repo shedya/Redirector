@@ -200,12 +200,19 @@ export const REDIRECTOR_MCP_TOOLS: McpToolDefinition[] = [
             bio: { type: 'string' },
             avatarUrl: { type: 'string' },
             badge: { type: 'string' },
+            audioPreview: {
+              type: 'object',
+              description: '封面内置音频试听播放器（Smart Link 模式）：{ url, artist?, title? }',
+            },
             theme: {
               type: 'object',
-              description: '外观主题：preset, accentColor, buttonStyle, layout, backgroundType (preset/solid/gradient/image), backgroundColor, backgroundGradient, backgroundImageUrl, backgroundOverlayOpacity (0-90), backgroundBlur (0-24), backgroundPattern (none/dots/grid/mesh), surfaceStyle (default/solid/glass/outline/frameless), cardMaxWidth (sm/md/lg/xl), cardRadius (sm/md/lg/xl), shadow (none/sm/md/lg), bannerImageUrl, bannerHeight (sm/md/lg), avatarShape (circle/rounded/square), fontFamily (sans/serif/mono), textAlign (center/left), buttonHoverEffect (lift/scale/glow/none), customCss',
+              description: '外观主题：preset, accentColor, buttonStyle, layout (centered/compact/smartlink), backgroundType (preset/cover-blur/solid/gradient/image), backgroundColor, backgroundGradient, backgroundImageUrl, backgroundOverlayOpacity (0-90), backgroundBlur (0-24), backgroundPattern (none/dots/grid/mesh), surfaceStyle (default/solid/glass/outline/frameless), cardMaxWidth (sm/md/lg/xl), cardRadius (sm/md/lg/xl), shadow (none/sm/md/lg), bannerImageUrl, bannerHeight (sm/md/lg), avatarShape (circle/rounded/square), fontFamily (sans/serif/mono), textAlign (center/left), buttonHoverEffect (lift/scale/glow/none), customCss',
             },
             socials: { type: 'array' },
-            links: { type: 'array' },
+            links: {
+              type: 'array',
+              description: '链接列表项：{ id, title, url, subtitle?, icon?, logoUrl?, actionText?, badge?, highlight?, enabled? }',
+            },
             jsonSpec: { type: 'object', description: '@json-render/vue 的 { root, elements } 规范对象' },
             seo: { type: 'object' },
             analytics: { type: 'object' },

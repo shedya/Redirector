@@ -20,9 +20,9 @@ export const cardThemePresetSchema = z.enum([
 ])
 
 export const cardButtonStyleSchema = z.enum(['rounded', 'pill', 'sharp'])
-export const cardLayoutSchema = z.enum(['centered', 'compact'])
+export const cardLayoutSchema = z.enum(['centered', 'compact', 'smartlink'])
 export const cardRenderModeSchema = z.enum(['standard', 'json-render'])
-export const cardBackgroundTypeSchema = z.enum(['preset', 'solid', 'gradient', 'image'])
+export const cardBackgroundTypeSchema = z.enum(['preset', 'solid', 'gradient', 'image', 'cover-blur'])
 export const cardBackgroundPatternSchema = z.enum(['none', 'dots', 'grid', 'mesh'])
 export const cardSurfaceStyleSchema = z.enum(['default', 'solid', 'glass', 'outline', 'frameless'])
 export const cardMaxWidthSchema = z.enum(['sm', 'md', 'lg', 'xl'])
@@ -76,7 +76,7 @@ const optionalSafeAssetImageUrlSchema = z
       return false
     }
   }, {
-    message: '图片地址仅支持 https://、http:// 或站内路径',
+    message: '资源地址仅支持 https://、http:// 或站内路径',
   })
   .transform(v => (v === '' ? undefined : v))
   .optional()
@@ -139,9 +139,17 @@ export const cardLinkItemSchema = z.object({
       if (err) ctx.addIssue({ code: 'custom', message: err })
     }),
   icon: z.string().trim().max(64).optional().default('i-lucide-arrow-up-right'),
+  logoUrl: optionalSafeAssetImageUrlSchema,
+  actionText: z.string().trim().max(32).optional().default(''),
   badge: z.string().trim().max(24).optional().default(''),
   highlight: z.boolean().default(false),
   enabled: z.boolean().default(true),
+})
+
+export const cardAudioPreviewSchema = z.object({
+  url: optionalSafeAssetImageUrlSchema,
+  title: z.string().trim().max(80).optional().default(''),
+  artist: z.string().trim().max(80).optional().default(''),
 })
 
 export const cardThemeSchema = z.object({
@@ -195,11 +203,12 @@ export const cardBaseObjectSchema = z.object({
   slug: cardSlugSchema,
   enabled: z.boolean().default(true),
   renderMode: cardRenderModeSchema.default('standard'),
-  title: z.string().trim().min(1, '卡片标题不能为空').max(80),
+  title: z.string().trim().min(1, '卡片标题不能为空').max(120),
   subtitle: z.string().trim().max(120).optional().default(''),
   bio: z.string().trim().max(400).optional().default(''),
   avatarUrl: optionalSafeUrlSchema,
   badge: z.string().trim().max(32).optional().default(''),
+  audioPreview: cardAudioPreviewSchema.optional(),
   theme: cardThemeSchema.default(() => createDefaultCardTheme('minimal')),
   socials: z.array(cardSocialItemSchema).max(12).default([]),
   links: z.array(cardLinkItemSchema).max(50).default([]),
@@ -212,7 +221,7 @@ export const cardBaseObjectSchema = z.object({
   analytics: cardAnalyticsSchema.default({
     enableWebAnalytics: true,
   }),
-  footerText: z.string().trim().max(120).optional().default(''),
+  footerText: z.string().trim().max(240).optional().default(''),
 })
 
 export function refineCardRenderMode(
@@ -238,6 +247,7 @@ export const cardConfigSchema = cardBaseObjectSchema.extend({
 
 export type CardThemePreset = z.infer<typeof cardThemePresetSchema>
 export type CardButtonStyle = z.infer<typeof cardButtonStyleSchema>
+export type CardLayout = z.infer<typeof cardLayoutSchema>
 export type CardRenderMode = z.infer<typeof cardRenderModeSchema>
 export type CardBackgroundType = z.infer<typeof cardBackgroundTypeSchema>
 export type CardBackgroundPattern = z.infer<typeof cardBackgroundPatternSchema>
@@ -250,10 +260,12 @@ export type CardAvatarShape = z.infer<typeof cardAvatarShapeSchema>
 export type CardFontFamily = z.infer<typeof cardFontFamilySchema>
 export type CardTextAlign = z.infer<typeof cardTextAlignSchema>
 export type CardButtonHover = z.infer<typeof cardButtonHoverSchema>
+export type CardAudioPreview = z.infer<typeof cardAudioPreviewSchema>
 export type SocialPlatform = z.infer<typeof socialPlatformSchema>
 export type CardSocialItem = z.infer<typeof cardSocialItemSchema>
 export type CardLinkItem = z.infer<typeof cardLinkItemSchema>
 export type CardInputRaw = z.input<typeof cardInputSchema>
 export type CardInput = z.infer<typeof cardInputSchema>
 export type CardConfig = z.infer<typeof cardConfigSchema>
+
 

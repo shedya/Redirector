@@ -10,6 +10,10 @@ import {
 import type { DomainAnalytics } from '~~/shared/schemas/domain'
 import { sendClientAnalyticsBeacon } from '~~/shared/utils/analytics'
 import {
+  findBrandIconMeta,
+  getBrandIconColor,
+} from '~~/shared/utils/brand-icons'
+import {
   BUTTON_RADIUS_CLASS,
   CARD_AVATAR_RADIUS_PX,
   CARD_BANNER_HEIGHT_PX,
@@ -44,21 +48,45 @@ const palette = computed(() => CARD_THEME_PALETTES[preset.value] ?? CARD_THEME_P
 const isDarkPreset = computed(() => palette.value.isDark)
 const buttonRadius = computed(() => BUTTON_RADIUS_CLASS[props.card.theme?.buttonStyle ?? 'rounded'] ?? 'rounded-xl')
 const isCompact = computed(() => props.card.theme?.layout === 'compact')
+const isSmartLink = computed(() => props.card.theme?.layout === 'smartlink' && !isJsonRenderMode.value)
 const isLeftAlign = computed(() => props.card.theme?.textAlign === 'left')
 const isJsonRenderMode = computed(() => props.card.renderMode === 'json-render' && Boolean(props.card.jsonSpec))
 const enabledLinks = computed(() => (props.card.links ?? []).filter(l => l.enabled))
 
+const safeAvatarUrl = computed(() => sanitizeCardImageUrl(props.card.avatarUrl))
+const safeBannerUrl = computed(() => sanitizeCardImageUrl(props.card.theme?.bannerImageUrl))
 const backgroundType = computed(() => props.card.theme?.backgroundType ?? 'preset')
 const safeBgColor = computed(() => sanitizeCardHexColor(props.card.theme?.backgroundColor))
 const safeBgGradient = computed(() => sanitizeCardGradient(props.card.theme?.backgroundGradient))
 const safeBgImageUrl = computed(() => sanitizeCardImageUrl(props.card.theme?.backgroundImageUrl))
-const hasBgImage = computed(() => backgroundType.value === 'image' && Boolean(safeBgImageUrl.value))
-const bgOverlayOpacity = computed(() => {
-  const val = props.card.theme?.backgroundOverlayOpacity ?? 35
-  return Math.max(0, Math.min(90, val)) / 100
+
+const isCoverBlurMode = computed(() =>
+  backgroundType.value === 'cover-blur'
+  || (isSmartLink.value && backgroundType.value === 'preset' && Boolean(safeAvatarUrl.value)),
+)
+
+const effectiveBgImageUrl = computed(() => {
+  if (backgroundType.value === 'image') return safeBgImageUrl.value
+  if (isCoverBlurMode.value) return safeAvatarUrl.value || safeBannerUrl.value || safeBgImageUrl.value
+  return null
 })
+
+const hasBgImage = computed(() => Boolean(effectiveBgImageUrl.value))
+
+const bgOverlayCss = computed(() => {
+  if (isCoverBlurMode.value) {
+    return isDarkPreset.value ? 'rgba(9, 9, 11, 0.56)' : 'rgba(244, 245, 249, 0.46)'
+  }
+  const val = props.card.theme?.backgroundOverlayOpacity ?? 35
+  const alpha = Math.max(0, Math.min(90, val)) / 100
+  return `rgba(0, 0, 0, ${alpha})`
+})
+
 const bgBlurPx = computed(() => {
   const val = props.card.theme?.backgroundBlur ?? 0
+  if (isCoverBlurMode.value) {
+    return Math.max(36, val)
+  }
   return Math.max(0, Math.min(24, val))
 })
 
@@ -101,33 +129,41 @@ const pageStyle = computed<CSSProperties>(() => {
     '--rc-badge-border': p.badgeBorder,
     '--rc-muted': p.mutedSurface,
     '--rc-avatar-bg': accent || p.avatarBg,
+    '--rc-sl-divider': isDarkPreset.value ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
+    '--rc-sl-row-hover': isDarkPreset.value ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.025)',
+    '--rc-sl-cta-bg': isDarkPreset.value ? 'rgba(255,255,255,0.12)' : '#e9eef5',
+    '--rc-sl-cta-hover': isDarkPreset.value ? 'rgba(255,255,255,0.2)' : '#dce3ef',
+    '--rc-sl-cta-text': isDarkPreset.value ? '#f4f4f5' : '#1e293b',
   } as CSSProperties
 })
 
 const bgImageLayerStyle = computed<CSSProperties | undefined>(() => {
-  if (!hasBgImage.value || !safeBgImageUrl.value) return undefined
+  if (!hasBgImage.value || !effectiveBgImageUrl.value) return undefined
   const blur = bgBlurPx.value
   return {
-    backgroundImage: formatCssUrlValue(safeBgImageUrl.value),
+    backgroundImage: formatCssUrlValue(effectiveBgImageUrl.value),
     backgroundSize: 'cover',
     backgroundPosition: 'center',
-    filter: blur > 0 ? `blur(${blur}px)` : undefined,
-    transform: blur > 0 ? 'scale(1.06)' : undefined,
+    filter: blur > 0 ? `blur(${blur}px)${isCoverBlurMode.value ? ' saturate(1.22)' : ''}` : undefined,
+    transform: blur > 0 ? (isCoverBlurMode.value ? 'scale(1.22)' : 'scale(1.06)') : undefined,
   }
 })
 
 const patternLayerStyle = computed<CSSProperties | undefined>(() => {
   const pattern = props.card.theme?.backgroundPattern
   if (!pattern || pattern === 'none') return undefined
-  const isDark = isDarkPreset.value || hasBgImage.value
+  const isDark = isDarkPreset.value || (hasBgImage.value && !isCoverBlurMode.value)
   return buildCardPatternCss(pattern, isDark)
 })
 
 const shellStyle = computed<CSSProperties>(() => {
   if (props.preview && !props.fullWidth) {
-    return { maxWidth: '360px' }
+    return { maxWidth: isSmartLink.value ? '340px' : '360px' }
   }
   const key = props.card.theme?.cardMaxWidth ?? 'md'
+  if (isSmartLink.value && key === 'md') {
+    return { maxWidth: '400px' }
+  }
   return { maxWidth: CARD_MAX_WIDTH_PX[key] ?? CARD_MAX_WIDTH_PX.md }
 })
 
@@ -144,10 +180,12 @@ const cardInlineStyle = computed<CSSProperties>(() => {
     }
   }
 
-  const radius = CARD_RADIUS_PX[props.card.theme?.cardRadius ?? 'lg'] ?? CARD_RADIUS_PX.lg
+  const radius = isSmartLink.value && (props.card.theme?.cardRadius ?? 'lg') === 'lg'
+    ? '14px'
+    : (CARD_RADIUS_PX[props.card.theme?.cardRadius ?? 'lg'] ?? CARD_RADIUS_PX.lg)
   const shadowKey = props.card.theme?.shadow ?? 'md'
   const shadow = shadowKey === 'md'
-    ? p.cardShadow
+    ? (isSmartLink.value ? '0 14px 36px -8px rgba(15,23,42,0.14)' : p.cardShadow)
     : (CARD_SHADOW_CSS[shadowKey] ?? p.cardShadow)
 
   if (surfaceStyle.value === 'solid') {
@@ -160,7 +198,7 @@ const cardInlineStyle = computed<CSSProperties>(() => {
   }
   if (surfaceStyle.value === 'glass') {
     return {
-      background: isDarkPreset.value ? 'rgba(24,24,27,0.62)' : 'rgba(255,255,255,0.7)',
+      background: isDarkPreset.value ? 'rgba(24,24,27,0.62)' : 'rgba(255,255,255,0.74)',
       border: isDarkPreset.value ? '1px solid rgba(255,255,255,0.14)' : '1px solid rgba(255,255,255,0.88)',
       backdropFilter: 'blur(20px)',
       WebkitBackdropFilter: 'blur(20px)',
@@ -177,6 +215,17 @@ const cardInlineStyle = computed<CSSProperties>(() => {
     }
   }
 
+  if (isSmartLink.value) {
+    return {
+      background: isDarkPreset.value ? 'rgba(24,24,27,0.92)' : '#ffffff',
+      border: isDarkPreset.value ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(15,23,42,0.06)',
+      backdropFilter: 'blur(18px)',
+      WebkitBackdropFilter: 'blur(18px)',
+      borderRadius: radius,
+      boxShadow: shadow,
+    }
+  }
+
   // 'default': palette curated card surface
   return {
     background: p.cardBg,
@@ -188,9 +237,13 @@ const cardInlineStyle = computed<CSSProperties>(() => {
   }
 })
 
-const safeBannerUrl = computed(() => sanitizeCardImageUrl(props.card.theme?.bannerImageUrl))
 const bannerHeightPx = computed(() => CARD_BANNER_HEIGHT_PX[props.card.theme?.bannerHeight ?? 'md'] ?? CARD_BANNER_HEIGHT_PX.md)
 const avatarRadiusPx = computed(() => CARD_AVATAR_RADIUS_PX[props.card.theme?.avatarShape ?? 'circle'] ?? CARD_AVATAR_RADIUS_PX.circle)
+const smartLinkCoverRadiusPx = computed(() => {
+  const shape = props.card.theme?.avatarShape
+  if (shape === 'circle') return '12px'
+  return CARD_AVATAR_RADIUS_PX[shape ?? 'rounded'] ?? '12px'
+})
 
 const bodyPaddingClass = computed(() => {
   if (surfaceStyle.value === 'frameless') {
@@ -244,6 +297,72 @@ const avatarFallbackStyle = computed<CSSProperties>(() => ({
   background: 'var(--rc-avatar-bg)',
   color: '#ffffff',
 }))
+
+// Inline HTML5 Audio Preview Player (Smart Link & Standard Cover)
+const safeAudioUrl = computed(() => sanitizeCardImageUrl(props.card.audioPreview?.url))
+const audioEl = ref<HTMLAudioElement | null>(null)
+const isAudioPlaying = ref(false)
+const audioCurrentTime = ref(0)
+const audioDuration = ref(0)
+
+const audioProgressPercent = computed(() => {
+  if (!audioDuration.value || !Number.isFinite(audioDuration.value)) return 0
+  return Math.min(100, Math.max(0, (audioCurrentTime.value / audioDuration.value) * 100))
+})
+
+function formatAudioTime(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
+  const m = Math.floor(safe / 60)
+  const s = safe % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+const formattedAudioTime = computed(() => formatAudioTime(audioCurrentTime.value))
+
+async function toggleAudioPreview() {
+  const el = audioEl.value
+  if (!el || !safeAudioUrl.value) return
+  try {
+    if (el.paused) {
+      await el.play()
+    }
+    else {
+      el.pause()
+    }
+  }
+  catch {
+    isAudioPlaying.value = false
+  }
+}
+
+watch(safeAudioUrl, () => {
+  isAudioPlaying.value = false
+  audioCurrentTime.value = 0
+  audioDuration.value = 0
+  if (audioEl.value) {
+    audioEl.value.pause()
+    audioEl.value.currentTime = 0
+  }
+})
+
+onBeforeUnmount(() => {
+  audioEl.value?.pause()
+})
+
+function getSafeLinkLogo(link: CardLinkItem): string | null {
+  return sanitizeCardImageUrl(link.logoUrl)
+}
+
+function getLinkActionLabel(link: CardLinkItem): string {
+  if (link.actionText?.trim()) return link.actionText.trim()
+  return findBrandIconMeta(link.icon)?.defaultActionText || '播放'
+}
+
+function getIconBrandStyle(link: CardLinkItem): CSSProperties | undefined {
+  if (link.highlight) return undefined
+  const color = getBrandIconColor(link.icon, isDarkPreset.value)
+  return color ? { color } : undefined
+}
 
 function isExternalUrl(url: string): boolean {
   return /^https?:\/\//i.test(url)
@@ -324,7 +443,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
       {{ sanitizedCustomCss }}
     </component>
 
-    <!-- Background image + blur + dark scrim overlay -->
+    <!-- Background image / Cover-blur + scrim overlay -->
     <div
       v-if="hasBgImage && bgImageLayerStyle"
       class="pointer-events-none absolute inset-0 overflow-hidden"
@@ -336,7 +455,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
       />
       <div
         class="absolute inset-0"
-        :style="{ backgroundColor: `rgba(0, 0, 0, ${bgOverlayOpacity})` }"
+        :style="{ backgroundColor: bgOverlayCss }"
       />
     </div>
 
@@ -348,7 +467,261 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
       aria-hidden="true"
     />
 
+    <!-- SMART LINK (Linkfire-style Media Release Layout) -->
     <div
+      v-if="isSmartLink"
+      class="redirector-card-shell relative z-10 mx-auto flex w-full flex-col items-center"
+      :style="shellStyle"
+    >
+      <!-- Hero Square Artwork + Built-in Audio Preview Player -->
+      <div
+        class="redirector-avatar relative overflow-hidden shadow-[0_18px_40px_-10px_rgba(0,0,0,0.3)]"
+        :class="preview && !fullWidth ? 'size-[196px]' : 'size-[216px]'"
+        :style="{ borderRadius: smartLinkCoverRadiusPx }"
+      >
+        <img
+          v-if="safeAvatarUrl"
+          :src="safeAvatarUrl"
+          :alt="card.title"
+          class="size-full object-cover"
+          loading="eager"
+          decoding="async"
+        >
+        <div
+          v-else
+          class="flex size-full flex-col items-center justify-center gap-2 text-white"
+          style="background: var(--rc-avatar-bg)"
+        >
+          <UIcon name="i-lucide-disc-3" class="size-12 opacity-90" />
+          <span class="text-lg font-bold tracking-tight">{{ initials }}</span>
+        </div>
+
+        <!-- Audio Preview Overlay -->
+        <template v-if="safeAudioUrl">
+          <audio
+            ref="audioEl"
+            :src="safeAudioUrl"
+            preload="metadata"
+            @timeupdate="audioCurrentTime = audioEl?.currentTime || 0"
+            @loadedmetadata="audioDuration = audioEl?.duration || 0"
+            @play="isAudioPlaying = true"
+            @pause="isAudioPlaying = false"
+            @ended="isAudioPlaying = false; audioCurrentTime = 0"
+          />
+
+          <!-- Top Progress Bar -->
+          <div class="absolute inset-x-0 top-0 h-[3px] bg-black/35">
+            <div
+              class="h-full transition-[width] duration-150"
+              :style="{
+                width: `${audioProgressPercent}%`,
+                backgroundColor: customAccent || '#ff4d2d',
+              }"
+            />
+          </div>
+
+          <!-- Top Track Badge & Timer -->
+          <div class="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-2">
+            <div
+              v-if="card.audioPreview?.artist || card.audioPreview?.title"
+              class="max-w-[66%] rounded-lg bg-black/68 px-2.5 py-1.5 text-left text-white backdrop-blur-md"
+            >
+              <p v-if="card.audioPreview?.artist" class="truncate text-[10px] font-medium opacity-85 leading-tight">
+                {{ card.audioPreview.artist }}
+              </p>
+              <p v-if="card.audioPreview?.title" class="truncate text-[11px] font-semibold leading-tight mt-0.5">
+                {{ card.audioPreview.title }}
+              </p>
+            </div>
+            <span v-else />
+            <span class="rounded-md bg-black/68 px-2 py-1 font-mono text-[11px] font-medium text-white backdrop-blur-md">
+              {{ formattedAudioTime }}
+            </span>
+          </div>
+
+          <!-- Center Play / Pause Button -->
+          <button
+            type="button"
+            :aria-label="isAudioPlaying ? '暂停试听' : '播放试听'"
+            class="absolute left-1/2 top-1/2 flex size-14 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xl border border-white/60 bg-black/40 text-white shadow-lg backdrop-blur-xs transition-all hover:scale-105 hover:bg-black/55 active:scale-95"
+            @click="toggleAudioPreview"
+          >
+            <UIcon
+              :name="isAudioPlaying ? 'i-lucide-pause' : 'i-lucide-play'"
+              class="size-7"
+              :class="isAudioPlaying ? '' : 'translate-x-0.5'"
+            />
+          </button>
+        </template>
+      </div>
+
+      <!-- Floating Editorial Title & Subtitle (Above the White Service List) -->
+      <header
+        class="mt-4 w-full px-2"
+        :class="isLeftAlign ? 'text-left' : 'text-center'"
+      >
+        <div
+          class="flex flex-wrap items-center gap-2"
+          :class="isLeftAlign ? 'justify-start' : 'justify-center'"
+        >
+          <h1 class="redirector-title whitespace-pre-line text-[20px] font-extrabold leading-snug tracking-tight">
+            {{ card.title || '未命名发行页' }}
+          </h1>
+          <span
+            v-if="card.badge"
+            class="rc-badge inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold"
+          >
+            {{ card.badge }}
+          </span>
+        </div>
+
+        <p
+          v-if="card.subtitle"
+          class="redirector-subtitle mt-1 text-[13px] font-medium opacity-80"
+        >
+          {{ card.subtitle }}
+        </p>
+
+        <p
+          v-if="card.bio"
+          class="redirector-bio mt-2 text-xs leading-relaxed whitespace-pre-line opacity-80"
+        >
+          {{ card.bio }}
+        </p>
+
+        <!-- Optional Compact Social Row -->
+        <div
+          v-if="card.socials && card.socials.length > 0"
+          class="mt-3 flex flex-wrap items-center gap-2"
+          :class="isLeftAlign ? 'justify-start' : 'justify-center'"
+        >
+          <a
+            v-for="(social, idx) in card.socials"
+            :key="`${social.platform}-${idx}`"
+            :href="preview ? undefined : social.url"
+            :target="preview || !isExternalUrl(social.url) ? undefined : '_blank'"
+            :rel="isExternalUrl(social.url) ? 'noopener noreferrer' : undefined"
+            :aria-label="social.label || SOCIAL_PLATFORM_META[social.platform]?.label || social.platform"
+            :title="social.label || SOCIAL_PLATFORM_META[social.platform]?.label || social.platform"
+            class="redirector-social rc-social-btn inline-flex size-8 items-center justify-center rounded-full transition-all duration-150 hover:scale-105"
+            :class="preview ? 'cursor-default' : 'cursor-pointer'"
+            @click="handleSocialClick($event, social)"
+          >
+            <UIcon
+              :name="SOCIAL_PLATFORM_META[social.platform]?.icon || 'i-lucide-globe'"
+              class="size-3.5"
+            />
+          </a>
+        </div>
+      </header>
+
+      <!-- Unified Service List Card (Linkfire Clean Divider Style) -->
+      <main
+        class="redirector-card mt-5 w-full overflow-hidden transition-all"
+        :style="cardInlineStyle"
+      >
+        <div
+          v-if="safeBannerUrl"
+          class="redirector-banner relative w-full overflow-hidden"
+          :style="{ height: bannerHeightPx }"
+        >
+          <img
+            :src="safeBannerUrl"
+            :alt="card.title || 'Banner'"
+            class="size-full object-cover"
+            loading="eager"
+            decoding="async"
+          >
+        </div>
+
+        <nav
+          v-if="enabledLinks.length > 0"
+          aria-label="Music & Media Services"
+          class="rc-sl-list flex flex-col"
+        >
+          <a
+            v-for="link in enabledLinks"
+            :key="link.id"
+            :href="preview ? undefined : link.url"
+            :target="preview || !isExternalUrl(link.url) ? undefined : '_blank'"
+            :rel="isExternalUrl(link.url) ? 'noopener noreferrer' : undefined"
+            class="redirector-link rc-sl-row group flex items-center justify-between gap-3 px-4 py-3.5 transition-colors duration-150"
+            :class="preview ? 'cursor-default' : 'cursor-pointer'"
+            @click="handleLinkClick($event, link)"
+          >
+            <span class="flex min-w-0 flex-1 items-center gap-3">
+              <img
+                v-if="getSafeLinkLogo(link)"
+                :src="getSafeLinkLogo(link)!"
+                :alt="link.title"
+                class="h-7 max-w-[155px] shrink-0 object-contain"
+                loading="lazy"
+                decoding="async"
+              >
+              <template v-else>
+                <span
+                  class="flex size-8 shrink-0 items-center justify-center"
+                  :style="getIconBrandStyle(link)"
+                >
+                  <UIcon
+                    :name="link.icon || 'i-lucide-music'"
+                    class="size-6"
+                  />
+                </span>
+                <span class="min-w-0 flex-1 text-left">
+                  <span class="flex items-center gap-1.5">
+                    <span class="truncate text-[15px] font-bold tracking-tight">
+                      {{ link.title }}
+                    </span>
+                    <span
+                      v-if="link.badge"
+                      class="rc-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                    >
+                      {{ link.badge }}
+                    </span>
+                  </span>
+                  <span
+                    v-if="link.subtitle"
+                    class="block truncate text-[11px] opacity-65"
+                  >
+                    {{ link.subtitle }}
+                  </span>
+                </span>
+              </template>
+            </span>
+
+            <span
+              class="rc-sl-cta shrink-0 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all duration-150"
+              :class="[
+                link.highlight ? 'is-highlight' : '',
+                props.card.theme?.buttonStyle === 'pill' ? '!rounded-full' : props.card.theme?.buttonStyle === 'sharp' ? '!rounded-[4px]' : '',
+              ]"
+            >
+              {{ getLinkActionLabel(link) }}
+            </span>
+          </a>
+        </nav>
+
+        <div
+          v-else-if="preview"
+          class="p-6 text-center text-xs opacity-60"
+        >
+          在「链接列表」中添加 Spotify、Apple Music 等服务后，这里将展示清爽的发行列表
+        </div>
+      </main>
+
+      <!-- Floating Compact Legal / Copyright Footer -->
+      <footer
+        v-if="card.footerText"
+        class="redirector-footer mt-5 max-w-[92%] whitespace-pre-line text-center text-[11px] leading-relaxed"
+      >
+        {{ card.footerText }}
+      </footer>
+    </div>
+
+    <!-- STANDARD / JSON-RENDER CARD LAYOUT -->
+    <div
+      v-else
       class="redirector-card-shell relative z-10 mx-auto w-full"
       :style="shellStyle"
     >
@@ -399,8 +772,8 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                 :class="safeBannerUrl ? '-mt-12 sm:-mt-14' : ''"
               >
                 <img
-                  v-if="card.avatarUrl"
-                  :src="card.avatarUrl"
+                  v-if="safeAvatarUrl"
+                  :src="safeAvatarUrl"
                   :alt="card.title"
                   class="redirector-avatar object-cover"
                   :class="isCompact ? 'size-16' : 'size-20'"
@@ -424,7 +797,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                   :class="isLeftAlign ? 'justify-start' : 'justify-center'"
                 >
                   <h1
-                    class="redirector-title font-bold tracking-tight"
+                    class="redirector-title whitespace-pre-line font-bold tracking-tight"
                     :class="isCompact ? 'text-xl' : 'text-[22px] leading-tight'"
                   >
                     {{ card.title || '未命名卡片' }}
@@ -502,8 +875,18 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                 ]"
                 @click="handleLinkClick($event, link)"
               >
-                <span class="rc-link-icon flex size-9 shrink-0 items-center justify-center rounded-lg">
+                <span
+                  class="rc-link-icon flex size-9 shrink-0 items-center justify-center rounded-lg"
+                  :style="getIconBrandStyle(link)"
+                >
+                  <img
+                    v-if="getSafeLinkLogo(link)"
+                    :src="getSafeLinkLogo(link)!"
+                    :alt="link.title"
+                    class="size-5 object-contain"
+                  >
                   <UIcon
+                    v-else
                     :name="link.icon || 'i-lucide-arrow-up-right'"
                     class="size-4.5"
                   />
@@ -530,7 +913,15 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                   </span>
                 </span>
 
+                <span
+                  v-if="link.actionText"
+                  class="shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold"
+                  :class="link.highlight ? 'bg-white/20 text-white' : 'rc-sl-cta'"
+                >
+                  {{ link.actionText }}
+                </span>
                 <UIcon
+                  v-else
                   name="i-lucide-chevron-right"
                   class="size-4 shrink-0 opacity-60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:opacity-100"
                 />
@@ -547,7 +938,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
             <!-- Footer -->
             <footer
               v-if="card.footerText"
-              class="redirector-footer mt-7 text-center text-xs"
+              class="redirector-footer mt-7 whitespace-pre-line text-center text-xs"
             >
               {{ card.footerText }}
             </footer>
@@ -619,6 +1010,33 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
 .rc-link-btn.is-highlight .rc-link-icon {
   background: rgba(255, 255, 255, 0.18);
 }
+
+.rc-sl-row {
+  color: var(--rc-title);
+}
+
+.rc-sl-row + .rc-sl-row {
+  border-top: 1px solid var(--rc-sl-divider);
+}
+
+.rc-sl-row:hover {
+  background: var(--rc-sl-row-hover);
+}
+
+.rc-sl-cta {
+  background: var(--rc-sl-cta-bg);
+  color: var(--rc-sl-cta-text);
+}
+
+.rc-sl-row:hover .rc-sl-cta:not(.is-highlight) {
+  background: var(--rc-sl-cta-hover);
+}
+
+.rc-sl-cta.is-highlight {
+  background: var(--rc-hl-bg);
+  color: var(--rc-hl-text);
+}
 </style>
+
 
 

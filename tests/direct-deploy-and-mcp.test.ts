@@ -132,6 +132,7 @@ function makeSampleCard(overrides: Partial<CardConfig> = {}): CardConfig {
         subtitle: '0 Worker quota',
         url: 'https://github.com/shedya/Redirector',
         icon: 'i-simple-icons-github',
+        actionText: '',
         badge: 'NEW',
         highlight: true,
         enabled: true,
@@ -249,6 +250,77 @@ describe('static-site-renderer', () => {
     expect(html).toContain('filter:brightness(1.05)')
     expect(html).toContain('.redirector-title { letter-spacing: 0.08em; }')
     expect(html).not.toContain('</style>\n</style>')
+  })
+
+  it('renders Linkfire-style Smart Link layout with cover-blur backdrop, HTML5 audio preview player, brand SVGs, and custom CTA labels', () => {
+    const smartCard = makeSampleCard({
+      slug: 'kissntell',
+      title: 'aespa\nKISS N TELL\nEnglish Version',
+      subtitle: '选择音乐服务',
+      avatarUrl: 'https://cdn.example.com/cover.jpg',
+      audioPreview: {
+        url: 'https://cdn.example.com/preview.mp3',
+        artist: 'aespa',
+        title: 'KISS N TELL...',
+      },
+      theme: cardThemeSchema.parse({
+        preset: 'minimal',
+        layout: 'smartlink',
+        backgroundType: 'cover-blur',
+        avatarShape: 'rounded',
+      }),
+      links: [
+        {
+          id: 'am',
+          title: 'Apple Music',
+          subtitle: '',
+          url: 'https://music.apple.com/track/1',
+          icon: 'i-simple-icons-applemusic',
+          actionText: '播放',
+          badge: '',
+          highlight: false,
+          enabled: true,
+        },
+        {
+          id: 'it',
+          title: 'iTunes Store',
+          subtitle: '',
+          url: 'https://music.apple.com/buy/1',
+          icon: 'i-simple-icons-itunes',
+          actionText: '下载',
+          badge: '',
+          highlight: false,
+          enabled: true,
+        },
+        {
+          id: 'sp',
+          title: 'Spotify',
+          subtitle: '',
+          url: 'https://open.spotify.com/track/1',
+          icon: 'i-simple-icons-spotify',
+          logoUrl: 'https://cdn.example.com/spotify-wordmark.svg',
+          actionText: '播放',
+          badge: '',
+          highlight: false,
+          enabled: true,
+        },
+      ],
+      footerText: 'This page may contain affiliate links.',
+    })
+
+    const html = renderStaticCardHtml(smartCard, { domain: 'btw.cx' })
+    expect(html).toContain('class="shell sl-shell redirector-card-shell"')
+    expect(html).toContain('https://cdn.example.com/cover.jpg')
+    expect(html).toContain('filter:blur(36px) saturate(1.22)')
+    expect(html).toContain('<audio id="r-audio" src="https://cdn.example.com/preview.mp3"')
+    expect(html).toContain('id="r-audio-btn"')
+    expect(html).toContain('id="r-audio-bar"')
+    expect(html).toContain('id="r-audio-time"')
+    expect(html).toContain('style="color:#fa243c"')
+    expect(html).toContain('class="sl-logo" src="https://cdn.example.com/spotify-wordmark.svg"')
+    expect(html).toContain('>播放</span>')
+    expect(html).toContain('>下载</span>')
+    expect(html).toContain('getElementById("r-audio")')
   })
 
   it('builds Direct Upload bundles correctly for all 5 homeModes and customPages copy', () => {
