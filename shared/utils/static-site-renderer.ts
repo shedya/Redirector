@@ -1041,7 +1041,7 @@ export function buildDirectUploadSiteBundle(params: {
       contentType: 'text/html; charset=utf-8',
     })
   }
-  else if (domainConfig.homeMode === 'landing') {
+  else if (domainConfig.homeMode === 'landing' || (domainConfig.homeMode === 'redirect' && !domainConfig.homeRedirectUrl?.trim())) {
     files.push({
       path: '/index.html',
       content: renderStaticLandingHtml(effectiveConfig, enabledCards),

@@ -53,6 +53,8 @@ const cfDeployApiTokenPreview = ref<string | undefined>(undefined)
 const clearExistingDeployToken = ref(false)
 const hasMcpToken = ref(false)
 const mcpTokenPreview = ref<string | undefined>(undefined)
+const cfAccounts = ref<Array<{ id: string, name: string }>>([])
+const loadingCfAccounts = ref(false)
 
 const formSchema = systemSettingsInputSchema
 type FormSchema = z.output<typeof formSchema>
@@ -230,6 +232,40 @@ function formatTime(iso?: string | null): string {
   return new Date(iso).toLocaleString('zh-CN', { hour12: false })
 }
 
+async function loadCfAccounts() {
+  if (!hasCfDeployApiToken.value) return
+  loadingCfAccounts.value = true
+  try {
+    const res = await $fetch<{ ok: boolean, accounts: Array<{ id: string, name: string }> }>('/api/settings/cf-accounts')
+    cfAccounts.value = res.accounts
+  }
+  catch (err) {
+    toast.add({
+      title: '读取 Cloudflare 账号列表失败',
+      description: extractErrorMessage(err),
+      color: 'error',
+    })
+  }
+  finally {
+    loadingCfAccounts.value = false
+  }
+}
+
+const cfAccountSelectItems = computed(() => [
+  { label: '不设默认（发布时按域名所属 Zone 自动识别账号）', value: '__auto__' },
+  ...cfAccounts.value.map(a => ({
+    label: `${a.name} (${a.id.slice(0, 8)}...)`,
+    value: a.id,
+  })),
+])
+
+const selectedGlobalCfAccount = computed({
+  get: () => formState.cfAccountId.trim() || '__auto__',
+  set: (val: string) => {
+    formState.cfAccountId = val === '__auto__' ? '' : val
+  },
+})
+
 function applySettingsResponse(res: SettingsResponse) {
   const s = res.settings
   Object.assign(formState, {
@@ -252,6 +288,9 @@ function applySettingsResponse(res: SettingsResponse) {
   updatedAt.value = s.updatedAt
   updatedBy.value = s.updatedBy
   effectiveAuth.value = res.effectiveAuth
+  if (hasCfDeployApiToken.value && cfAccounts.value.length === 0) {
+    loadCfAccounts()
+  }
 }
 
 async function loadSettings() {
@@ -399,15 +438,35 @@ onMounted(() => {
 
               <UFormField
                 name="cfAccountId"
-                label="Cloudflare Account ID"
-                hint="可选 · 留空自动识别"
-                description="单账号可留空（需 Token 含 Account Settings Read）；多账号时请显式填写。"
+                label="默认 Cloudflare Account ID（多账号兜底）"
+                hint="可选 · 域名优先按 Zone 自动匹配"
+                description="多账号场景下，部署时会自动按每个域名所属 Zone 定位对应账号；也可在此下拉选择兜底默认账号，或在单域名编辑页单独覆盖。"
               >
-                <UInput
-                  v-model="formState.cfAccountId"
-                  placeholder="留空则从 Token 自动发现"
-                  class="w-full font-mono"
-                />
+                <div class="space-y-2">
+                  <div v-if="hasCfDeployApiToken" class="flex items-center gap-2">
+                    <USelect
+                      v-model="selectedGlobalCfAccount"
+                      :items="cfAccountSelectItems"
+                      value-key="value"
+                      label-key="label"
+                      class="flex-1"
+                    />
+                    <UButton
+                      type="button"
+                      icon="i-lucide-refresh-cw"
+                      color="neutral"
+                      variant="outline"
+                      size="sm"
+                      :loading="loadingCfAccounts"
+                      @click="loadCfAccounts"
+                    />
+                  </div>
+                  <UInput
+                    v-model="formState.cfAccountId"
+                    placeholder="留空则按域名 Zone 自动识别对应账号"
+                    class="w-full font-mono"
+                  />
+                </div>
               </UFormField>
             </div>
 

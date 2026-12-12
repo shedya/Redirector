@@ -14,6 +14,7 @@ const EMPTY_SNAPSHOT: BuildSnapshot = {
     domain: 'example.com',
     displayName: 'Redirector',
     workerName: '',
+    cfAccountId: '',
     webAnalyticsToken: '',
     analytics: createDefaultDomainAnalytics(),
     customPages: createDefaultDomainCustomPages(),

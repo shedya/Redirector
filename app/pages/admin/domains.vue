@@ -38,6 +38,42 @@ const editingDomain = ref<string | null>(null)
 const saving = ref(false)
 const deletingDomain = ref<string | null>(null)
 const clearExistingHook = ref(false)
+const cfAccounts = ref<Array<{ id: string, name: string }>>([])
+const loadingCfAccounts = ref(false)
+
+async function loadCfAccounts() {
+  if (!hasDirectDeploy.value) return
+  loadingCfAccounts.value = true
+  try {
+    const res = await $fetch<{ ok: boolean, accounts: Array<{ id: string, name: string }> }>('/api/settings/cf-accounts')
+    cfAccounts.value = res.accounts
+  }
+  catch (err) {
+    toast.add({
+      title: '读取 Cloudflare 账号列表失败',
+      description: extractErrorMessage(err),
+      color: 'error',
+    })
+  }
+  finally {
+    loadingCfAccounts.value = false
+  }
+}
+
+const cfAccountSelectItems = computed(() => [
+  { label: '自动匹配域名所属 Zone 账号（推荐 · 支持多账号）', value: '__auto__' },
+  ...cfAccounts.value.map(a => ({
+    label: `${a.name} (${a.id.slice(0, 8)}...)`,
+    value: a.id,
+  })),
+])
+
+const selectedDomainCfAccount = computed({
+  get: () => formState.cfAccountId.trim() || '__auto__',
+  set: (val: string) => {
+    formState.cfAccountId = val === '__auto__' ? '' : val
+  },
+})
 
 const formSchema = domainConfigInputSchema
 
@@ -47,6 +83,7 @@ const formState = reactive<{
   domain: string
   displayName: string
   workerName: string
+  cfAccountId: string
   deployHookUrl: string
   webAnalyticsToken: string
   analytics: DomainAnalytics
@@ -60,6 +97,7 @@ const formState = reactive<{
   domain: '',
   displayName: '',
   workerName: '',
+  cfAccountId: '',
   deployHookUrl: '',
   webAnalyticsToken: '',
   analytics: createDefaultDomainAnalytics(),
@@ -131,6 +169,7 @@ function openCreateModal() {
     domain: '',
     displayName: '',
     workerName: '',
+    cfAccountId: '',
     deployHookUrl: '',
     webAnalyticsToken: '',
     analytics: createDefaultDomainAnalytics(),
@@ -142,6 +181,9 @@ function openCreateModal() {
     cacheMaxAgeSeconds: systemDefaults.value.defaultCacheMaxAgeSeconds,
   })
   modalOpen.value = true
+  if (hasDirectDeploy.value && cfAccounts.value.length === 0) {
+    loadCfAccounts()
+  }
 }
 
 function openEditModal(item: EnrichedDomainItem) {
@@ -156,6 +198,7 @@ function openEditModal(item: EnrichedDomainItem) {
     domain: item.domain,
     displayName: item.displayName,
     workerName: item.workerName || '',
+    cfAccountId: item.cfAccountId || '',
     deployHookUrl: '',
     webAnalyticsToken: resolvedAnalytics.cloudflare.token,
     analytics: resolvedAnalytics,
@@ -167,6 +210,9 @@ function openEditModal(item: EnrichedDomainItem) {
     cacheMaxAgeSeconds: item.cacheMaxAgeSeconds,
   })
   modalOpen.value = true
+  if (hasDirectDeploy.value && cfAccounts.value.length === 0) {
+    loadCfAccounts()
+  }
 }
 
 async function onSubmit(event: FormSubmitEvent<FormSchema>) {
@@ -492,6 +538,39 @@ async function handleTriggerPublish(domain: string) {
                 />
               </UFormField>
             </div>
+
+            <UFormField
+              name="cfAccountId"
+              label="部署目标 Cloudflare 账号（支持多账号分布）"
+              hint="留空自动按域名所属 Zone 匹配"
+              description="若你的多个域名分布在不同 Cloudflare 账号下，留空即可自动定位该域名所在账号；也可在此下拉或手动指定 Account ID。"
+            >
+              <div class="space-y-2">
+                <div v-if="hasDirectDeploy" class="flex items-center gap-2">
+                  <USelect
+                    v-model="selectedDomainCfAccount"
+                    :items="cfAccountSelectItems"
+                    value-key="value"
+                    label-key="label"
+                    class="flex-1"
+                  />
+                  <UButton
+                    type="button"
+                    icon="i-lucide-refresh-cw"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    :loading="loadingCfAccounts"
+                    @click="loadCfAccounts"
+                  />
+                </div>
+                <UInput
+                  v-model="formState.cfAccountId"
+                  placeholder="留空自动按 Zone 匹配（或手动填 32 位 Account ID）"
+                  class="w-full font-mono"
+                />
+              </div>
+            </UFormField>
 
             <UFormField
               name="defaultRedirectStatus"

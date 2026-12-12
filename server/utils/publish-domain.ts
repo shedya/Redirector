@@ -71,6 +71,7 @@ export async function publishDomainNow(options: PublishDomainOptions): Promise<P
     domain,
     displayName: domain,
     workerName: '',
+    cfAccountId: '',
     deployHookUrl: '',
     webAnalyticsToken: effectiveAnalytics.cloudflare.token,
     analytics: effectiveAnalytics,
@@ -119,15 +120,17 @@ export async function publishDomainNow(options: PublishDomainOptions): Promise<P
     const workerName = effectiveDomainConfig.workerName?.trim() || defaultWorkerNameForDomain(domain)
 
     try {
-      const accountId = await resolveCfAccountId({
+      const resolvedAccount = await resolveCfAccountId({
         apiToken: deployToken,
-        explicitAccountId: systemSettings.cfAccountId || env.CF_ACCOUNT_ID,
+        domainAccountId: effectiveDomainConfig.cfAccountId,
+        globalAccountId: systemSettings.cfAccountId || env.CF_ACCOUNT_ID,
+        hostname: domain,
         fetcher,
       })
 
       const deployResult = await deployAssetsOnlyWorker({
         apiToken: deployToken,
-        accountId,
+        accountId: resolvedAccount.accountId,
         workerName,
         files: bundle.files,
         redirectsContent: bundle.redirectsContent,
@@ -144,13 +147,17 @@ export async function publishDomainNow(options: PublishDomainOptions): Promise<P
       if (bindDomain) {
         domainBinding = await attachWorkerCustomDomain({
           apiToken: deployToken,
-          accountId,
+          accountId: resolvedAccount.accountId,
           workerName,
           hostname: domain,
+          preloadedZone: resolvedAccount.zone,
           fetcher,
         })
       }
 
+      const accountLabel = resolvedAccount.zone?.accountName
+        ? ` · 账号: ${resolvedAccount.zone.accountName}`
+        : ''
       const bindNote = domainBinding
         ? (domainBinding.status === 'bound'
             ? ` · 已绑定 ${domainBinding.hostname}`
@@ -159,7 +166,7 @@ export async function publishDomainNow(options: PublishDomainOptions): Promise<P
 
       const updatedMeta = await store.recordPublishResult(domain, {
         status: 'triggered',
-        message: `一键直推成功（Worker: ${workerName} · ${deployResult.totalFiles} 个静态文件，新上传 ${deployResult.uploadedFiles} 个 · Rev #${meta.revision}${bindNote}）`,
+        message: `一键直推成功（Worker: ${workerName}${accountLabel} · ${deployResult.totalFiles} 个静态文件，新上传 ${deployResult.uploadedFiles} 个 · Rev #${meta.revision}${bindNote}）`,
         publishedRevision: meta.revision,
         actor,
       })

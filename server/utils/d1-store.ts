@@ -45,6 +45,7 @@ interface DomainRow {
   domain: string
   display_name: string
   worker_name: string
+  cf_account_id?: string | null
   deploy_hook_url: string
   web_analytics_token: string
   analytics_json?: string | null
@@ -104,6 +105,7 @@ const INIT_SCHEMA_STATEMENTS = [
     domain TEXT PRIMARY KEY,
     display_name TEXT NOT NULL,
     worker_name TEXT NOT NULL DEFAULT '',
+    cf_account_id TEXT NOT NULL DEFAULT '',
     deploy_hook_url TEXT NOT NULL DEFAULT '',
     web_analytics_token TEXT NOT NULL DEFAULT '',
     analytics_json TEXT NOT NULL DEFAULT '{}',
@@ -205,6 +207,7 @@ export function mapDomainRowToRecord(row: DomainRow): DomainConfigRecord {
     domain: row.domain,
     displayName: row.display_name,
     workerName: row.worker_name ?? '',
+    cfAccountId: row.cf_account_id ?? '',
     deployHookUrl: row.deploy_hook_url ?? '',
     webAnalyticsToken: resolvedAnalytics.cloudflare.token,
     analytics: resolvedAnalytics,
@@ -273,6 +276,11 @@ export class D1ConfigStore {
         .prepare(`ALTER TABLE domains ADD COLUMN custom_pages_json TEXT NOT NULL DEFAULT '{}'`)
         .run()
     }
+    if (!domainCols.some(c => c.name === 'cf_account_id')) {
+      await this.db
+        .prepare(`ALTER TABLE domains ADD COLUMN cf_account_id TEXT NOT NULL DEFAULT ''`)
+        .run()
+    }
     initializedDatabases.add(this.db)
   }
 
@@ -288,11 +296,11 @@ export class D1ConfigStore {
     await this.db
       .prepare(`
         INSERT OR IGNORE INTO domains (
-          domain, display_name, worker_name, deploy_hook_url, web_analytics_token, analytics_json,
+          domain, display_name, worker_name, cf_account_id, deploy_hook_url, web_analytics_token, analytics_json,
           custom_pages_json, default_redirect_status, home_mode, home_redirect_url, home_card_slug,
           cache_max_age_seconds, revision, last_modified_at, last_modified_by,
           last_published_revision, last_publish_status, created_at, updated_at
-        ) VALUES (?, ?, '', '', '', '{}', '{}', 302, 'landing', NULL, NULL, 60, 0, ?, ?, 0, 'idle', ?, ?)
+        ) VALUES (?, ?, '', '', '', '', '{}', '{}', 302, 'landing', NULL, NULL, 60, 0, ?, ?, 0, 'idle', ?, ?)
       `)
       .bind(domain, domain, now, actor, now, now)
       .run()
@@ -379,6 +387,7 @@ export class D1ConfigStore {
           UPDATE domains SET
             display_name = ?,
             worker_name = ?,
+            cf_account_id = ?,
             deploy_hook_url = ?,
             web_analytics_token = ?,
             analytics_json = ?,
@@ -397,6 +406,7 @@ export class D1ConfigStore {
         .bind(
           parsed.displayName,
           parsed.workerName ?? '',
+          parsed.cfAccountId ?? '',
           resolvedHookUrl,
           resolvedWebAnalyticsToken,
           analyticsJson,
@@ -417,16 +427,17 @@ export class D1ConfigStore {
       await this.db
         .prepare(`
           INSERT INTO domains (
-            domain, display_name, worker_name, deploy_hook_url, web_analytics_token, analytics_json,
+            domain, display_name, worker_name, cf_account_id, deploy_hook_url, web_analytics_token, analytics_json,
             custom_pages_json, default_redirect_status, home_mode, home_redirect_url, home_card_slug,
             cache_max_age_seconds, revision, last_modified_at, last_modified_by,
             last_published_revision, last_publish_status, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0, 'idle', ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0, 'idle', ?, ?)
         `)
         .bind(
           parsed.domain,
           parsed.displayName,
           parsed.workerName ?? '',
+          parsed.cfAccountId ?? '',
           resolvedHookUrl,
           resolvedWebAnalyticsToken,
           analyticsJson,

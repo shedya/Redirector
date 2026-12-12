@@ -14,6 +14,18 @@ interface CfApiEnvelope<T> {
   result?: T
 }
 
+export interface CfAccountSummary {
+  id: string
+  name: string
+}
+
+export interface CfZoneMatch {
+  id: string
+  name: string
+  accountId?: string
+  accountName?: string
+}
+
 function formatCfErrors(errors?: CfApiError[], fallback = 'Cloudflare API 请求失败'): string {
   const joined = errors
     ?.map(e => [e.message, e.code ? `[code: ${e.code}]` : ''].filter(Boolean).join(' '))
@@ -63,16 +75,12 @@ export async function computeCloudflareAssetHash(
   }
 }
 
-export async function resolveCfAccountId(params: {
+export async function listCfAccounts(params: {
   apiToken: string
-  explicitAccountId?: string
   fetcher?: typeof fetch
-}): Promise<string> {
-  const explicit = params.explicitAccountId?.trim()
-  if (explicit) return explicit
-
+}): Promise<CfAccountSummary[]> {
   const fetcher = params.fetcher ?? fetch
-  const res = await fetcher(`${CF_API_BASE}/accounts?per_page=5`, {
+  const res = await fetcher(`${CF_API_BASE}/accounts?per_page=50`, {
     headers: {
       Authorization: `Bearer ${params.apiToken}`,
     },
@@ -80,17 +88,134 @@ export async function resolveCfAccountId(params: {
   const payload = await res.json().catch(() => null) as CfApiEnvelope<Array<{ id?: string, name?: string }>> | null
   if (!res.ok || !payload?.success) {
     throw new Error(
-      `无法自动获取 Cloudflare Account ID（${formatCfErrors(payload?.errors, `HTTP ${res.status}`)}），请检查 Token 的 Account Settings Read 权限或在「系统设置」中手动填写 Account ID`,
+      `无法读取 Cloudflare 账号列表（${formatCfErrors(payload?.errors, `HTTP ${res.status}`)}），请检查 Token 的 Account Settings Read 权限`,
     )
   }
-  const accounts = (payload.result ?? []).filter(a => Boolean(a.id))
+  return (payload.result ?? [])
+    .filter((a): a is { id: string, name?: string } => Boolean(a.id))
+    .map(a => ({ id: a.id, name: a.name?.trim() || a.id }))
+}
+
+/**
+ * Walks hostname suffixes (e.g. `go.btw.cx` -> `btw.cx`) against Cloudflare Zones API.
+ * When `accountId` is omitted, searches across all accounts accessible to the API Token
+ * and returns the owning `accountId` as well — enabling zero-config multi-account deploys!
+ */
+export async function lookupCfZoneForHostname(params: {
+  apiToken: string
+  hostname: string
+  accountId?: string
+  fetcher?: typeof fetch
+}): Promise<{ zone: CfZoneMatch | null, error?: string }> {
+  const fetcher = params.fetcher ?? fetch
+  const hostname = params.hostname.trim().toLowerCase()
+  const labels = hostname.split('.').filter(Boolean)
+  if (labels.length < 2) {
+    return { zone: null }
+  }
+
+  for (let i = 0; i <= labels.length - 2; i++) {
+    const candidate = labels.slice(i).join('.')
+    const query = new URLSearchParams({
+      name: candidate,
+      per_page: '5',
+    })
+    if (params.accountId?.trim()) {
+      query.set('account.id', params.accountId.trim())
+    }
+    const res = await fetcher(`${CF_API_BASE}/zones?${query.toString()}`, {
+      headers: {
+        Authorization: `Bearer ${params.apiToken}`,
+      },
+    })
+    const payload = await res.json().catch(() => null) as CfApiEnvelope<Array<{
+      id?: string
+      name?: string
+      account?: { id?: string, name?: string }
+    }>> | null
+
+    if (!res.ok || !payload?.success) {
+      return {
+        zone: null,
+        error: formatCfErrors(payload?.errors, `HTTP ${res.status}`),
+      }
+    }
+    const first = payload.result?.[0]
+    if (first?.id && first.name) {
+      return {
+        zone: {
+          id: first.id,
+          name: first.name,
+          accountId: first.account?.id,
+          accountName: first.account?.name,
+        },
+      }
+    }
+  }
+
+  return { zone: null }
+}
+
+export interface ResolvedCfAccount {
+  accountId: string
+  source: 'domain' | 'zone' | 'global' | 'single-account'
+  zone?: CfZoneMatch
+}
+
+/**
+ * Resolves the target Cloudflare Account ID for deploying a domain:
+ * 1. Explicit per-domain `domainAccountId` (highest priority)
+ * 2. Auto-detect owning account via Cloudflare Zone lookup for `hostname` (supports multi-account domains automatically!)
+ * 3. Global fallback `globalAccountId` (from system settings or env)
+ * 4. Single-account auto-discovery via `/accounts`
+ */
+export async function resolveCfAccountId(params: {
+  apiToken: string
+  domainAccountId?: string
+  globalAccountId?: string
+  explicitAccountId?: string
+  hostname?: string
+  fetcher?: typeof fetch
+}): Promise<ResolvedCfAccount> {
+  const fetcher = params.fetcher ?? fetch
+  const domainAcc = params.domainAccountId?.trim()
+  if (domainAcc) {
+    return { accountId: domainAcc, source: 'domain' }
+  }
+
+  // Multi-account magic: if hostname is hosted on Cloudflare in ANY account the token can see,
+  // automatically deploy directly into the account that owns that domain's Zone!
+  if (params.hostname?.trim()) {
+    const lookedUp = await lookupCfZoneForHostname({
+      apiToken: params.apiToken,
+      hostname: params.hostname,
+      fetcher,
+    })
+    if (lookedUp.zone?.accountId) {
+      return {
+        accountId: lookedUp.zone.accountId,
+        source: 'zone',
+        zone: lookedUp.zone,
+      }
+    }
+  }
+
+  const globalAcc = params.globalAccountId?.trim() || params.explicitAccountId?.trim()
+  if (globalAcc) {
+    return { accountId: globalAcc, source: 'global' }
+  }
+
+  const accounts = await listCfAccounts({ apiToken: params.apiToken, fetcher })
   if (accounts.length === 1 && accounts[0]?.id) {
-    return accounts[0].id
+    return { accountId: accounts[0].id, source: 'single-account' }
   }
   if (accounts.length === 0) {
-    throw new Error('当前 API Token 未关联任何 Cloudflare Account，请在「系统设置」中手动填写 Cloudflare Account ID')
+    throw new Error('当前 API Token 未关联任何 Cloudflare Account，请在「系统设置」或该域名配置中指定 Account ID')
   }
-  throw new Error(`当前 API Token 可访问多个 Cloudflare 账号（${accounts.length} 个），请在「系统设置」中显式填写 Cloudflare Account ID`)
+  const previewNames = accounts.slice(0, 5).map(a => `${a.name} (${a.id.slice(0, 8)}...)`).join('、')
+  throw new Error(
+    `当前 API Token 可访问 ${accounts.length} 个账号（${previewNames}），且未能在 Zone 中自动匹配到 "${params.hostname || '目标域名'}"，请在该域名编辑页或「系统设置」中选择目标 Cloudflare 账号`,
+  )
 }
 
 export interface DeployAssetsOnlyWorkerParams {
@@ -265,6 +390,7 @@ export async function attachWorkerCustomDomain(params: {
   accountId: string
   workerName: string
   hostname: string
+  preloadedZone?: CfZoneMatch
   fetcher?: typeof fetch
 }): Promise<AttachWorkerCustomDomainResult> {
   const fetcher = params.fetcher ?? fetch
@@ -279,29 +405,24 @@ export async function attachWorkerCustomDomain(params: {
     }
   }
 
-  let matchedZone: { id: string, name: string } | null = null
+  let matchedZone: CfZoneMatch | null = null
   let zoneLookupError = ''
 
-  for (let i = 0; i <= labels.length - 2; i++) {
-    const candidate = labels.slice(i).join('.')
-    const res = await fetcher(
-      `${CF_API_BASE}/zones?name=${encodeURIComponent(candidate)}&account.id=${encodeURIComponent(params.accountId)}&per_page=1`,
-      {
-        headers: {
-          Authorization: `Bearer ${params.apiToken}`,
-        },
-      },
-    )
-    const payload = await res.json().catch(() => null) as CfApiEnvelope<Array<{ id?: string, name?: string }>> | null
-    if (!res.ok || !payload?.success) {
-      zoneLookupError = formatCfErrors(payload?.errors, `HTTP ${res.status}`)
-      break
-    }
-    const first = payload.result?.[0]
-    if (first?.id && first.name) {
-      matchedZone = { id: first.id, name: first.name }
-      break
-    }
+  if (
+    params.preloadedZone
+    && (!params.preloadedZone.accountId || params.preloadedZone.accountId === params.accountId)
+  ) {
+    matchedZone = params.preloadedZone
+  }
+  else {
+    const res = await lookupCfZoneForHostname({
+      apiToken: params.apiToken,
+      hostname,
+      accountId: params.accountId,
+      fetcher,
+    })
+    matchedZone = res.zone
+    zoneLookupError = res.error || ''
   }
 
   if (!matchedZone) {
@@ -310,7 +431,7 @@ export async function attachWorkerCustomDomain(params: {
       hostname,
       message: zoneLookupError
         ? `未自动绑定自定义域名（查询 Zone 权限不足或失败：${zoneLookupError}）`
-        : `未在当前 Cloudflare 账号找到 ${hostname} 对应的 Zone，请确认域名已托管在 Cloudflare 或手动绑定`,
+        : `未在账号 ${params.accountId.slice(0, 8)}... 中找到 ${hostname} 对应的 Zone，请确认域名所属账号或手动绑定`,
     }
   }
 

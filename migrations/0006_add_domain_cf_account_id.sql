@@ -1,0 +1,1 @@
+ALTER TABLE domains ADD COLUMN cf_account_id TEXT NOT NULL DEFAULT '';

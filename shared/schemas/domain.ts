@@ -134,6 +134,15 @@ export const domainConfigInputSchema = z.object({
   domain: domainSchema,
   displayName: z.string().trim().min(1, '请填写站点名称').max(80),
   workerName: z.string().trim().max(64).optional().default(''),
+  cfAccountId: z
+    .string()
+    .trim()
+    .max(64)
+    .optional()
+    .default('')
+    .refine(v => v === '' || /^[a-f0-9-]{8,64}$/i.test(v), {
+      message: 'Cloudflare Account ID 格式不合法',
+    }),
   // Private deploy hook URL: undefined means keep existing on update; empty string clears it
   deployHookUrl: z
     .string()

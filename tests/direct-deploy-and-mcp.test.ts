@@ -4,6 +4,7 @@ import {
   attachWorkerCustomDomain,
   computeCloudflareAssetHash,
   deployAssetsOnlyWorker,
+  resolveCfAccountId,
 } from '../server/utils/cf-direct-deploy'
 import type { D1DatabaseLike, D1PreparedStatementLike } from '../server/utils/cf-env'
 import { D1ConfigStore } from '../server/utils/d1-store'
@@ -88,6 +89,7 @@ function makeBaseDomainConfig(overrides: Partial<DomainConfigRecord> = {}): Doma
     domain: 'btw.cx',
     displayName: 'BTW Links',
     workerName: '',
+    cfAccountId: '',
     deployHookUrl: '',
     webAnalyticsToken: '',
     analytics: createDefaultDomainAnalytics(),
@@ -380,6 +382,48 @@ describe('cf-direct-deploy (Pure Assets-Only Worker)', () => {
     })
     expect(bindRes.status).toBe('bound')
     expect(bindRes.zoneName).toBe('btw.cx')
+  })
+
+  it('automatically resolves owning Cloudflare account across multiple accounts by Zone lookup', async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/zones?name=go.other.org')) {
+        return new Response(JSON.stringify({ success: true, result: [] }), { status: 200 })
+      }
+      if (url.includes('/zones?name=other.org')) {
+        return new Response(JSON.stringify({
+          success: true,
+          result: [{
+            id: 'zone-acc-3',
+            name: 'other.org',
+            account: { id: '3333333333333333', name: 'Account #3' },
+          }],
+        }), { status: 200 })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    // Even when globalAccountId is set to Account #1, Zone ownership wins for multi-account domains
+    const resolved = await resolveCfAccountId({
+      apiToken: 'tok',
+      globalAccountId: '1111111111111111',
+      hostname: 'go.other.org',
+      fetcher: mockFetch,
+    })
+    expect(resolved.source).toBe('zone')
+    expect(resolved.accountId).toBe('3333333333333333')
+    expect(resolved.zone?.id).toBe('zone-acc-3')
+
+    // Explicit per-domain override always takes highest precedence
+    const overridden = await resolveCfAccountId({
+      apiToken: 'tok',
+      domainAccountId: '2222222222222222',
+      globalAccountId: '1111111111111111',
+      hostname: 'go.other.org',
+      fetcher: mockFetch,
+    })
+    expect(overridden.source).toBe('domain')
+    expect(overridden.accountId).toBe('2222222222222222')
   })
 })
 
