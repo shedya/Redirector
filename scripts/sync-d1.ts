@@ -370,19 +370,26 @@ export async function resolveD1RestCredentials(params: {
 } = {}): Promise<{
   accountId: string
   databaseId: string
+  databaseName: string
   apiToken: string
 }> {
   const env = params.env ?? process.env
   const fetcher = params.fetcher ?? fetch
+  const wranglerD1 = readWranglerD1Config(params.cwd)
+  const initialDatabaseName = env.CF_D1_DATABASE_NAME?.trim() || wranglerD1.databaseName || 'redirector-db'
   const apiToken = env.CF_API_TOKEN?.trim() || env.CLOUDFLARE_API_TOKEN?.trim() || ''
   if (!apiToken) {
-    return { accountId: '', databaseId: '', apiToken: '' }
+    return {
+      accountId: '',
+      databaseId: env.CF_D1_DATABASE_ID?.trim() || wranglerD1.databaseId,
+      databaseName: initialDatabaseName,
+      apiToken: '',
+    }
   }
 
-  const wranglerD1 = readWranglerD1Config(params.cwd)
   let accountId = env.CF_ACCOUNT_ID?.trim() || env.CLOUDFLARE_ACCOUNT_ID?.trim() || ''
   let databaseId = env.CF_D1_DATABASE_ID?.trim() || wranglerD1.databaseId
-  const databaseName = env.CF_D1_DATABASE_NAME?.trim() || wranglerD1.databaseName || 'redirector-db'
+  let databaseName = initialDatabaseName
 
   if (!accountId) {
     const res = await fetcher('https://api.cloudflare.com/client/v4/accounts?per_page=5', {
@@ -417,29 +424,43 @@ export async function resolveD1RestCredentials(params: {
     const matched = dbs.find(d => d.name === databaseName && d.uuid) ?? (dbs.length === 1 ? dbs[0] : undefined)
     if (matched?.uuid) {
       databaseId = matched.uuid
-      console.log(`[sync-d1] Auto-discovered D1 database "${matched.name ?? databaseName}" (${databaseId}).`)
+      if (matched.name) databaseName = matched.name
+      console.log(`[sync-d1] Auto-discovered D1 database "${databaseName}" (${databaseId}).`)
     }
   }
 
-  return { accountId, databaseId, apiToken }
+  return { accountId, databaseId, databaseName, apiToken }
 }
 
-async function fetchSnapshotFromD1(domain: string): Promise<BuildSnapshot> {
-  const { accountId, databaseId, apiToken } = await resolveD1RestCredentials()
+interface ResolvedD1BuildMeta {
+  accountId: string
+  databaseId: string
+  databaseName: string
+}
+
+async function fetchSnapshotFromD1(domain: string): Promise<{
+  snapshot: BuildSnapshot
+  d1Meta: ResolvedD1BuildMeta
+}> {
+  const { accountId, databaseId, databaseName, apiToken } = await resolveD1RestCredentials()
+  const d1Meta: ResolvedD1BuildMeta = { accountId, databaseId, databaseName }
 
   if (!accountId || !databaseId || !apiToken) {
     if (process.env.USE_DEMO_SEED === 'true') {
       console.log(`[sync-d1] D1 REST credentials not set; using USE_DEMO_SEED=true demo snapshot for "${domain}".`)
-      return createDemoSnapshot(domain)
+      return { snapshot: createDemoSnapshot(domain), d1Meta }
     }
     console.log(`[sync-d1] D1 REST credentials not set; writing empty bootstrap snapshot for "${domain}".`)
     return {
-      generatedAt: new Date().toISOString(),
-      source: 'empty',
-      domain,
-      domainConfig: createDefaultDomainConfig(domain, process.env.CF_WEB_ANALYTICS_TOKEN?.trim() || ''),
-      routes: [],
-      cards: [],
+      snapshot: {
+        generatedAt: new Date().toISOString(),
+        source: 'empty',
+        domain,
+        domainConfig: createDefaultDomainConfig(domain, process.env.CF_WEB_ANALYTICS_TOKEN?.trim() || ''),
+        routes: [],
+        cards: [],
+      },
+      d1Meta,
     }
   }
 
@@ -557,18 +578,21 @@ async function fetchSnapshotFromD1(domain: string): Promise<BuildSnapshot> {
   })
 
   return {
-    generatedAt: new Date().toISOString(),
-    source: 'd1',
-    domain,
-    domainConfig,
-    routes,
-    cards,
+    snapshot: {
+      generatedAt: new Date().toISOString(),
+      source: 'd1',
+      domain,
+      domainConfig,
+      routes,
+      cards,
+    },
+    d1Meta,
   }
 }
 
 async function main() {
   const domain = normalizeDomain(process.env.SITE_DOMAIN || 'example.com') || 'example.com'
-  const snapshot = await fetchSnapshotFromD1(domain)
+  const { snapshot, d1Meta } = await fetchSnapshotFromD1(domain)
 
   const enabledCardSlugs = snapshot.cards.filter(c => c.enabled).map(c => c.slug)
   const redirectsCheck = generateRedirectsFile(snapshot.routes, {
@@ -602,6 +626,7 @@ async function main() {
   await mkdir(outDir, { recursive: true })
   const outPath = resolve(outDir, 'snapshot.json')
   await writeFile(outPath, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8')
+  await writeFile(resolve(outDir, 'd1-meta.json'), `${JSON.stringify(d1Meta, null, 2)}\n`, 'utf8')
 
   console.log(
     `[sync-d1] Wrote ${outPath} (source=${snapshot.source}, domain=${domain}, `

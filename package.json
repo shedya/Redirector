@@ -13,7 +13,7 @@
     "build:ci": "pnpm run sync:d1 && nuxt build",
     "preview": "pnpm run build && wrangler dev",
     "preview:site": "ENABLE_ADMIN=false pnpm run preview",
-    "deploy": "pnpm run build && wrangler deploy",
+    "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply redirector-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply redirector-db --remote",
     "cf-typegen": "wrangler types",

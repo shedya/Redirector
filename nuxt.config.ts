@@ -268,11 +268,36 @@ export default defineNuxtConfig({
             }
           }
           else {
-            if (process.env.CF_D1_DATABASE_ID?.trim() && Array.isArray(wranglerConfig.d1_databases)) {
-              wranglerConfig.d1_databases = (wranglerConfig.d1_databases as Array<Record<string, unknown>>).map(db => ({
-                ...db,
-                database_id: process.env.CF_D1_DATABASE_ID!.trim(),
-              }))
+            const PLACEHOLDER_DB_ID = '00000000-0000-0000-0000-000000000000'
+            let d1Meta: { databaseId?: string, databaseName?: string } | null = null
+            const d1MetaPath = resolve(process.cwd(), '.build-data/d1-meta.json')
+            if (existsSync(d1MetaPath)) {
+              try {
+                d1Meta = JSON.parse(await readFile(d1MetaPath, 'utf8')) as { databaseId?: string, databaseName?: string }
+              }
+              catch {
+                d1Meta = null
+              }
+            }
+
+            const explicitDbId = process.env.CF_D1_DATABASE_ID?.trim() || ''
+            const discoveredDbId = d1Meta?.databaseId?.trim() || ''
+            const resolvedDbId = explicitDbId
+              || (discoveredDbId && discoveredDbId !== PLACEHOLDER_DB_ID ? discoveredDbId : '')
+
+            if (resolvedDbId && Array.isArray(wranglerConfig.d1_databases)) {
+              wranglerConfig.d1_databases = (wranglerConfig.d1_databases as Array<Record<string, unknown>>).map((db) => {
+                const currentId = typeof db.database_id === 'string' ? db.database_id.trim() : ''
+                if (explicitDbId || !currentId || currentId === PLACEHOLDER_DB_ID) {
+                  return {
+                    ...db,
+                    database_id: resolvedDbId,
+                    ...(d1Meta?.databaseName ? { database_name: d1Meta.databaseName } : {}),
+                  }
+                }
+                return db
+              })
+              console.log(`[redirector] Bound D1 database_id="${resolvedDbId}" in .output/server/wrangler.json`)
             }
 
             wranglerConfig.assets = {

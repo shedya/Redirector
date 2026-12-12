@@ -687,6 +687,7 @@ describe('queryD1Rest & random slug utilities', () => {
     expect(creds).toEqual({
       accountId: 'acc-auto-123',
       databaseId: 'db-auto-456',
+      databaseName: 'redirector-db',
       apiToken: 'tok-only-123',
     })
     expect(fetcher).toHaveBeenCalledTimes(2)
