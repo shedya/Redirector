@@ -136,6 +136,56 @@ const minimalBuildVarsText = computed(() => {
   return lines.join('\n')
 })
 
+function buildCfApiTokenTemplateUrl(
+  permissions: Array<{ key: string, type: 'read' | 'edit' }>,
+  name: string,
+  includeZoneScope = true,
+): string {
+  const accountId = formState.cfAccountId.trim() || '*'
+  const params = new URLSearchParams({
+    permissionGroupKeys: JSON.stringify(permissions),
+    accountId,
+    ...(includeZoneScope ? { zoneId: 'all' } : {}),
+    name,
+  })
+  return `https://dash.cloudflare.com/profile/api-tokens?${params.toString()}`
+}
+
+const directDeployFullTokenUrl = computed(() =>
+  buildCfApiTokenTemplateUrl(
+    [
+      { key: 'workers_scripts', type: 'edit' },
+      { key: 'account_settings', type: 'read' },
+      { key: 'zone', type: 'read' },
+      { key: 'workers_routes', type: 'edit' },
+    ],
+    'Redirector Direct Deploy',
+    true,
+  ),
+)
+
+const directDeployMinimalTokenUrl = computed(() =>
+  buildCfApiTokenTemplateUrl(
+    [
+      { key: 'workers_scripts', type: 'edit' },
+      { key: 'account_settings', type: 'read' },
+    ],
+    'Redirector Assets Only',
+    false,
+  ),
+)
+
+const d1BuildReadTokenUrl = computed(() =>
+  buildCfApiTokenTemplateUrl(
+    [
+      { key: 'd1', type: 'read' },
+      { key: 'account_settings', type: 'read' },
+    ],
+    'Redirector Build D1 Read',
+    false,
+  ),
+)
+
 function analyticsBadgeColor(id: AnalyticsProviderId): 'warning' | 'primary' | 'info' | 'secondary' | 'success' | 'neutral' {
   switch (id) {
     case 'cloudflare':
@@ -367,10 +417,34 @@ onMounted(() => {
               label="清除当前已保存的 Cloudflare API Token"
             />
 
-            <div class="rounded-xl border border-muted bg-default/70 p-3.5 text-xs text-muted space-y-1.5">
-              <p class="font-medium text-highlighted">
-                推荐的最小 API Token 权限清单：
-              </p>
+            <div class="rounded-xl border border-muted bg-default/70 p-3.5 text-xs text-muted space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="font-medium text-highlighted">
+                  推荐的最小 API Token 权限清单（已预填模板，打开后直接点「Continue → Create Token」）：
+                </p>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <UButton
+                    :to="directDeployFullTokenUrl"
+                    target="_blank"
+                    external
+                    label="一键创建推荐令牌（含自动绑域名）"
+                    icon="i-lucide-external-link"
+                    color="primary"
+                    variant="soft"
+                    size="xs"
+                  />
+                  <UButton
+                    :to="directDeployMinimalTokenUrl"
+                    target="_blank"
+                    external
+                    label="仅创建最小推送令牌"
+                    icon="i-lucide-key-round"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                  />
+                </div>
+              </div>
               <ul class="list-disc space-y-1 pl-4">
                 <li><code class="font-mono text-default">Account → Workers Scripts → Edit</code>（<strong>必填</strong>：直推静态资产与创建纯静态 Worker）</li>
                 <li><code class="font-mono text-default">Account → Account Settings → Read</code>（可选：留空 Account ID 时自动发现账号）</li>
@@ -653,14 +727,26 @@ onMounted(() => {
 
           <!-- 3. Minimal Build Env Generator for Public Static Workers -->
           <section class="space-y-4 rounded-2xl border border-default bg-elevated p-5">
-            <div>
-              <h2 class="flex items-center gap-2 text-base font-semibold text-highlighted">
-                <UIcon name="i-lucide-terminal" class="size-4.5 text-primary" />
-                公开域名极简构建配置（从 6+ 个环境变量减至仅 2 个）
-              </h2>
-              <p class="mt-1 text-xs text-muted">
-                公开域名构建时自动从后台读取 Worker 名称与统计配置，并可从 <code class="font-mono">wrangler.jsonc</code> 与 API Token 自动发现 Account ID / D1 数据库 ID。以下非敏感 ID 仅作备注与命令生成辅助，全部可选。
-              </p>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="flex items-center gap-2 text-base font-semibold text-highlighted">
+                  <UIcon name="i-lucide-terminal" class="size-4.5 text-primary" />
+                  公开域名极简构建配置（可选 · Git Builds 回退模式）
+                </h2>
+                <p class="mt-1 text-xs text-muted">
+                  公开域名构建时自动从后台读取 Worker 名称与统计配置，并可从 <code class="font-mono">wrangler.jsonc</code> 与 API Token 自动发现 Account ID / D1 数据库 ID。以下非敏感 ID 仅作备注与命令生成辅助，全部可选。
+                </p>
+              </div>
+              <UButton
+                :to="d1BuildReadTokenUrl"
+                target="_blank"
+                external
+                label="一键创建 D1 只读令牌"
+                icon="i-lucide-external-link"
+                color="neutral"
+                variant="outline"
+                size="xs"
+              />
             </div>
 
             <div class="grid gap-4 sm:grid-cols-3">
