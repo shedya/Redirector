@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { CARD_JSON_PRESETS } from '../shared/json-render/card-catalog'
 import { cardConfigSchema, type CardConfig } from '../shared/schemas/card'
 import { normalizeDomain } from '../shared/schemas/common'
 import {
@@ -160,6 +161,7 @@ function createDemoSnapshot(domain: string): BuildSnapshot {
         version: 1,
         slug: 'links',
         enabled: true,
+        renderMode: 'standard',
         title: 'Redirector Studio',
         subtitle: `@${domain}`,
         bio: '基于 Cloudflare Workers 静态边缘网络与 D1 驱动的极速短链与社媒聚合名片。',
@@ -209,6 +211,39 @@ function createDemoSnapshot(domain: string): BuildSnapshot {
         seo: {
           metaTitle: `Redirector Studio · ${domain}`,
           metaDescription: '极速边缘短链与社媒聚合卡片页',
+          noindex: false,
+        },
+        analytics: {
+          enableWebAnalytics: true,
+        },
+        footerText: `Powered by ${domain}`,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        version: 1,
+        slug: 'bento',
+        enabled: true,
+        renderMode: 'json-render',
+        title: 'Redirector Bento',
+        subtitle: `@${domain}`,
+        bio: '由 @json-render/vue 受控 Catalog 驱动的 Bento 自由布局示例，构建时纯静态预渲染。',
+        badge: 'json-render',
+        theme: {
+          preset: 'midnight',
+          buttonStyle: 'rounded',
+          layout: 'centered',
+        },
+        socials: [],
+        links: [],
+        jsonSpec: CARD_JSON_PRESETS[0]!.build({
+          title: 'Redirector Bento',
+          subtitle: `@${domain}`,
+          domain,
+        }),
+        seo: {
+          metaTitle: `Redirector Bento · ${domain}`,
+          metaDescription: '基于 json-render 与 Nuxt SSG 静态预渲染的零额度 Bento 聚合卡片页',
           noindex: false,
         },
         analytics: {

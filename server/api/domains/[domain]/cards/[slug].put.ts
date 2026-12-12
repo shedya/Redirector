@@ -1,12 +1,13 @@
-import * as z from 'zod'
 import { defineEventHandler, getRouterParam, readBody } from 'h3'
 import { getAuthActor, getStore, getValidatedDomainParam, parseOrThrow422 } from '../../../../utils/api-helpers'
-import { cardInputSchema } from '../../../../../shared/schemas/card'
+import { cardBaseObjectSchema, refineCardRenderMode } from '../../../../../shared/schemas/card'
 import { cardSlugSchema } from '../../../../../shared/schemas/common'
 
-const saveCardBodySchema = cardInputSchema.extend({
-  originalSlug: cardSlugSchema.optional(),
-})
+const saveCardBodySchema = cardBaseObjectSchema
+  .extend({
+    originalSlug: cardSlugSchema.optional(),
+  })
+  .superRefine(refineCardRenderMode)
 
 export default defineEventHandler(async (event) => {
   const domain = getValidatedDomainParam(event)

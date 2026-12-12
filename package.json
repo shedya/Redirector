@@ -24,6 +24,8 @@
   "dependencies": {
     "@iconify-json/lucide": "^1.2.165",
     "@iconify-json/simple-icons": "^1.2.106",
+    "@json-render/core": "^0.24.0",
+    "@json-render/vue": "^0.24.0",
     "@nuxt/ui": "^4.13.2",
     "h3": "^1.15.11",
     "nuxt": "^4.7.1",

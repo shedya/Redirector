@@ -1,5 +1,10 @@
 import * as z from 'zod'
 import {
+  CARD_SOCIAL_PLATFORMS,
+  validateCardJsonSpec,
+  type CardJsonSpec,
+} from '../json-render/card-catalog'
+import {
   cardSlugSchema,
   optionalSafeUrlSchema,
   validateRedirectTarget,
@@ -16,21 +21,25 @@ export const cardThemePresetSchema = z.enum([
 
 export const cardButtonStyleSchema = z.enum(['rounded', 'pill', 'sharp'])
 export const cardLayoutSchema = z.enum(['centered', 'compact'])
+export const cardRenderModeSchema = z.enum(['standard', 'json-render'])
 
-export const socialPlatformSchema = z.enum([
-  'github',
-  'x',
-  'youtube',
-  'bilibili',
-  'telegram',
-  'discord',
-  'instagram',
-  'tiktok',
-  'linkedin',
-  'email',
-  'website',
-  'wechat',
-])
+export const socialPlatformSchema = z.enum(CARD_SOCIAL_PLATFORMS)
+
+export const cardJsonSpecSchema = z
+  .unknown()
+  .transform((val, ctx): CardJsonSpec => {
+    const result = validateCardJsonSpec(val)
+    if (!result.valid || !result.spec) {
+      for (const issue of result.issues.slice(0, 5)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: issue.path ? `${issue.path}: ${issue.message}` : issue.message,
+        })
+      }
+      return z.NEVER
+    }
+    return result.spec
+  })
 
 export const cardSocialItemSchema = z.object({
   platform: socialPlatformSchema,
@@ -96,9 +105,10 @@ export const cardAnalyticsSchema = z.object({
   enableWebAnalytics: z.boolean().default(true),
 })
 
-export const cardInputSchema = z.object({
+export const cardBaseObjectSchema = z.object({
   slug: cardSlugSchema,
   enabled: z.boolean().default(true),
+  renderMode: cardRenderModeSchema.default('standard'),
   title: z.string().trim().min(1, '卡片标题不能为空').max(80),
   subtitle: z.string().trim().max(120).optional().default(''),
   bio: z.string().trim().max(400).optional().default(''),
@@ -111,6 +121,7 @@ export const cardInputSchema = z.object({
   }),
   socials: z.array(cardSocialItemSchema).max(12).default([]),
   links: z.array(cardLinkItemSchema).max(50).default([]),
+  jsonSpec: cardJsonSpecSchema.optional(),
   seo: cardSeoSchema.default({
     metaTitle: '',
     metaDescription: '',
@@ -122,7 +133,22 @@ export const cardInputSchema = z.object({
   footerText: z.string().trim().max(120).optional().default(''),
 })
 
-export const cardConfigSchema = cardInputSchema.extend({
+export function refineCardRenderMode(
+  val: { renderMode: CardRenderMode, jsonSpec?: CardJsonSpec },
+  ctx: z.RefinementCtx,
+) {
+  if (val.renderMode === 'json-render' && !val.jsonSpec) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['jsonSpec'],
+      message: 'json-render 自由布局模式下必须提供合法的 jsonSpec',
+    })
+  }
+}
+
+export const cardInputSchema = cardBaseObjectSchema.superRefine(refineCardRenderMode)
+
+export const cardConfigSchema = cardBaseObjectSchema.extend({
   version: z.literal(1).default(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -130,8 +156,11 @@ export const cardConfigSchema = cardInputSchema.extend({
 
 export type CardThemePreset = z.infer<typeof cardThemePresetSchema>
 export type CardButtonStyle = z.infer<typeof cardButtonStyleSchema>
+export type CardRenderMode = z.infer<typeof cardRenderModeSchema>
 export type SocialPlatform = z.infer<typeof socialPlatformSchema>
 export type CardSocialItem = z.infer<typeof cardSocialItemSchema>
 export type CardLinkItem = z.infer<typeof cardLinkItemSchema>
+export type CardInputRaw = z.input<typeof cardInputSchema>
 export type CardInput = z.infer<typeof cardInputSchema>
 export type CardConfig = z.infer<typeof cardConfigSchema>
+

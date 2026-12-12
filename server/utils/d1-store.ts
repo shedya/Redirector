@@ -5,7 +5,7 @@ import {
   cardConfigSchema,
   cardInputSchema,
   type CardConfig,
-  type CardInput,
+  type CardInputRaw,
 } from '../../shared/schemas/card'
 import {
   cardSlugSchema,
@@ -592,7 +592,7 @@ export class D1ConfigStore {
 
   async saveCard(
     rawDomain: string,
-    input: CardInput,
+    input: CardInputRaw,
     actor: string,
     originalSlug?: string,
   ): Promise<CardConfig> {

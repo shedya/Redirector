@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { extractLinksFromJsonSpec } from '~~/shared/json-render/card-catalog'
 import type { CardConfig, CardLinkItem, CardSocialItem } from '~~/shared/schemas/card'
 import type { DomainAnalytics } from '~~/shared/schemas/domain'
 import { sendClientAnalyticsBeacon } from '~~/shared/utils/analytics'
@@ -20,6 +21,7 @@ const props = withDefaults(defineProps<{
 const theme = computed(() => CARD_THEMES[props.card.theme?.preset ?? 'minimal'] ?? CARD_THEMES.minimal)
 const buttonRadius = computed(() => BUTTON_RADIUS_CLASS[props.card.theme?.buttonStyle ?? 'rounded'] ?? 'rounded-xl')
 const isCompact = computed(() => props.card.theme?.layout === 'compact')
+const isJsonRenderMode = computed(() => props.card.renderMode === 'json-render' && Boolean(props.card.jsonSpec))
 const enabledLinks = computed(() => (props.card.links ?? []).filter(l => l.enabled))
 
 const initials = computed(() => {
@@ -68,20 +70,24 @@ onMounted(() => {
   })
 })
 
+function trackClick(url: string, title: string) {
+  if (!canSendClientAnalytics() || !props.analytics) return
+  sendClientAnalyticsBeacon(props.analytics, {
+    event: 'card_link_click',
+    domain: resolveAnalyticsDomain(),
+    path: resolveAnalyticsPath(),
+    targetUrl: url,
+    linkTitle: title,
+  })
+}
+
 function handleSocialClick(event: MouseEvent, social: CardSocialItem) {
   if (props.preview) {
     event.preventDefault()
     return
   }
-  if (!canSendClientAnalytics() || !props.analytics) return
   const label = social.label || SOCIAL_PLATFORM_META[social.platform]?.label || social.platform
-  sendClientAnalyticsBeacon(props.analytics, {
-    event: 'card_link_click',
-    domain: resolveAnalyticsDomain(),
-    path: resolveAnalyticsPath(),
-    targetUrl: social.url,
-    linkTitle: label,
-  })
+  trackClick(social.url, label)
 }
 
 function handleLinkClick(event: MouseEvent, link: CardLinkItem) {
@@ -89,14 +95,15 @@ function handleLinkClick(event: MouseEvent, link: CardLinkItem) {
     event.preventDefault()
     return
   }
-  if (!canSendClientAnalytics() || !props.analytics) return
-  sendClientAnalyticsBeacon(props.analytics, {
-    event: 'card_link_click',
-    domain: resolveAnalyticsDomain(),
-    path: resolveAnalyticsPath(),
-    targetUrl: link.url,
-    linkTitle: link.title,
-  })
+  trackClick(link.url, link.title)
+}
+
+function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
+  if (props.preview) {
+    event.preventDefault()
+    return
+  }
+  trackClick(url, title)
 }
 
 if (!props.preview) {
@@ -108,8 +115,23 @@ if (!props.preview) {
       untrustedContentHint: true,
     },
     execute() {
+      if (isJsonRenderMode.value && props.card.jsonSpec) {
+        const extracted = extractLinksFromJsonSpec(props.card.jsonSpec)
+        return {
+          slug: props.card.slug,
+          renderMode: 'json-render',
+          title: props.card.title,
+          subtitle: props.card.subtitle || undefined,
+          bio: props.card.bio || undefined,
+          badge: props.card.badge || undefined,
+          socials: extracted.socials.slice(0, 12),
+          links: extracted.links.slice(0, 20),
+        }
+      }
+
       return {
         slug: props.card.slug,
+        renderMode: 'standard',
         title: props.card.title,
         subtitle: props.card.subtitle || undefined,
         bio: props.card.bio || undefined,
@@ -145,7 +167,7 @@ if (!props.preview) {
     <div
       class="mx-auto w-full"
       :class="[
-        preview ? 'max-w-sm' : 'max-w-md',
+        preview ? 'max-w-sm' : (isJsonRenderMode ? 'max-w-lg' : 'max-w-md'),
       ]"
     >
       <main
@@ -155,6 +177,19 @@ if (!props.preview) {
           isCompact ? 'p-5 sm:p-6' : 'p-6 sm:p-8',
         ]"
       >
+        <CardJsonRenderer
+          v-if="isJsonRenderMode && card.jsonSpec"
+          :spec="card.jsonSpec"
+          :theme="theme"
+          :button-radius="buttonRadius"
+          :is-compact="isCompact"
+          :accent-color="card.theme?.accentColor"
+          :accent-style="accentStyle"
+          :preview="preview"
+          :on-link-click="handleJsonLinkClick"
+        />
+
+        <template v-else>
         <!-- Header / Profile -->
         <header
           class="flex flex-col items-center text-center"
@@ -315,6 +350,7 @@ if (!props.preview) {
         >
           {{ card.footerText }}
         </footer>
+        </template>
       </main>
     </div>
   </div>

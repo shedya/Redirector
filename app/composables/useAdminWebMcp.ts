@@ -95,13 +95,19 @@ export const REDIRECTOR_WEBMCP_CATALOG: readonly WebMcpToolDoc[] = [
     name: 'list_cards',
     scope: '聚合卡片',
     mode: 'readonly',
-    summary: '列出当前域名的聚合卡片或查看单个卡片的完整配置',
+    summary: '列出当前域名的聚合卡片或查看单个卡片的完整配置（含 json-render 布局）',
+  },
+  {
+    name: 'get_card_render_catalog',
+    scope: '聚合卡片',
+    mode: 'readonly',
+    summary: '读取 json-render 受控组件白名单、动作规范、示例模板与 AI 提示词规则',
   },
   {
     name: 'upsert_card',
     scope: '聚合卡片',
     mode: 'consequential',
-    summary: '创建或修改聚合卡片并保存到 D1，右侧实时刷新所见即所得预览',
+    summary: '创建或修改聚合卡片（支持标准模式与 json-render 自由布局）并保存到 D1',
   },
   {
     name: 'select_card',

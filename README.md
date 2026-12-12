@@ -118,6 +118,19 @@ flowchart LR
 
 ---
 
+## json-render 自由布局卡片与无 MCP AI 生成
+
+聚合卡片支持「标准表单模式」与「**json-render 自由布局模式**」（基于 `@json-render/core` + `@json-render/vue`），依然在构建时由 Nuxt SSG 预渲染为纯静态 HTML（公开访问 **0 Worker 额度**）：
+
+* **受控组件白名单（[card-catalog.ts](shared/json-render/card-catalog.ts)）**：内置 14 个主题自适应组件（`Stack`、`Grid`、`Section`、`ProfileHeader`、`SocialBar`、`LinkButton`、`LinkTile`、`Metric`、`Callout`、`Text`、`BadgeGroup`、`ImageCard`、`Divider`、`ActionButton`）与 2 个纯客户端动作（`copy_text`、`open_url`），拒绝任意 HTML 与危险协议。
+* **不接入 MCP 也能用任意 AI 生成**：在后台 **聚合卡片页编辑 → 自由布局 (JSON)** 中，支持：
+  * 一键复制 **新建提示词** / **改稿提示词（自动带上当前卡片上下文）** / **System 规范**，直接发给 ChatGPT / Claude / Gemini / DeepSeek；
+  * 点击 **智能粘贴 AI 结果** 或 **智能提取 / 修复**，自动剥离 Markdown 代码块、兼容 JSONL Patch 流并自动修复结构错误，右侧所见即所得实时预览。
+* **内置 Agent Skill**：仓库已附带标准 Agent Skill [`.agents/skills/redirector-card-json-render/SKILL.md`](.agents/skills/redirector-card-json-render/SKILL.md)，在 Antigravity / Claude Code / Codex / OpenCode 等工具中打开项目即可自动加载，直接用自然语言生成或迭代卡片 JSON。
+
+---
+
+
 ## 自定义 / 随机短码、自定义状态码与浏览器统计（0 Worker 额度）
 
 * **自定义与一键随机路由**：短链与聚合卡片均支持自定义路径或点击「随机」一键生成 6 位无歧义短码（跳过 `0/o/1/i/l`，自动查重与避开保留路径），短链还支持保留前缀（如输入 `/promo/` 后点击随机生成 `/promo/k7m2xp`）；WebMCP 的 `upsert_route` / `upsert_card` 省略路径或传入 `"random"` 同样自动生成。
