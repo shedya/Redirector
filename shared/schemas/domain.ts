@@ -11,20 +11,28 @@ import { cardConfigSchema } from './card'
 
 export const homeModeSchema = z.enum(['landing', 'redirect', 'card', 'blank', '404'])
 
+export const notFoundModeSchema = z.enum(['blank', 'custom'])
+
 export const domainCustomPagesSchema = z.object({
   landingTitle: z.string().trim().max(120).default(''),
   landingDescription: z.string().trim().max(400).default(''),
+  notFoundMode: notFoundModeSchema.optional(),
   notFoundTitle: z.string().trim().max(120).default(''),
   notFoundDescription: z.string().trim().max(400).default(''),
   notFoundShowHomeLink: z.boolean().default(true),
-})
+}).transform(val => ({
+  ...val,
+  notFoundMode: val.notFoundMode ?? ((val.notFoundTitle || val.notFoundDescription) ? 'custom' : 'blank'),
+}))
 
+export type NotFoundMode = z.infer<typeof notFoundModeSchema>
 export type DomainCustomPages = z.infer<typeof domainCustomPagesSchema>
 
 export function createDefaultDomainCustomPages(): DomainCustomPages {
   return {
     landingTitle: '',
     landingDescription: '',
+    notFoundMode: 'blank',
     notFoundTitle: '',
     notFoundDescription: '',
     notFoundShowHomeLink: true,

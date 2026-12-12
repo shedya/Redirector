@@ -684,28 +684,46 @@ async function handleTriggerPublish(domain: string) {
 
               <!-- 404 Page Content Editor -->
               <div class="space-y-3 rounded-lg border border-muted bg-elevated/60 p-3">
-                <span class="block text-xs font-medium text-highlighted">404 页面内容自定义</span>
-                <div class="grid gap-3 sm:grid-cols-2">
-                  <UFormField name="customPages.notFoundTitle" label="404 主标题" hint="留空用默认">
-                    <UInput
-                      v-model="formState.customPages.notFoundTitle"
-                      placeholder="链接不存在或已失效"
-                      class="w-full"
-                    />
-                  </UFormField>
-                  <UFormField name="customPages.notFoundDescription" label="404 说明文案" hint="留空用默认">
-                    <UInput
-                      v-model="formState.customPages.notFoundDescription"
-                      placeholder="请检查访问的短链拼写是否正确。"
-                      class="w-full"
-                    />
-                  </UFormField>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs font-medium text-highlighted">404 页面样式（始终返回 HTTP 404 状态码）</span>
+                  <USelect
+                    v-model="formState.customPages.notFoundMode"
+                    :items="[
+                      { label: '纯空白页 + 404 状态码（默认）', value: 'blank' },
+                      { label: '自定义提示页 + 404 状态码', value: 'custom' },
+                    ]"
+                    value-key="value"
+                    label-key="label"
+                    size="xs"
+                    class="w-60"
+                  />
                 </div>
-                <UCheckbox
-                  v-if="formState.homeMode !== '404'"
-                  v-model="formState.customPages.notFoundShowHomeLink"
-                  label="在 404 页面显示「返回首页」按钮"
-                />
+                <p v-if="formState.customPages.notFoundMode === 'blank'" class="text-[11px] text-muted">
+                  返回纯空白 HTML 且携带标准 HTTP 404 状态码（同时避免浏览器显示灰色错误提示页，不暴露任何文案）。
+                </p>
+                <template v-else>
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <UFormField name="customPages.notFoundTitle" label="404 主标题" hint="留空用默认">
+                      <UInput
+                        v-model="formState.customPages.notFoundTitle"
+                        placeholder="链接不存在或已失效"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UFormField name="customPages.notFoundDescription" label="404 说明文案" hint="留空用默认">
+                      <UInput
+                        v-model="formState.customPages.notFoundDescription"
+                        placeholder="请检查访问的短链拼写是否正确。"
+                        class="w-full"
+                      />
+                    </UFormField>
+                  </div>
+                  <UCheckbox
+                    v-if="formState.homeMode !== '404'"
+                    v-model="formState.customPages.notFoundShowHomeLink"
+                    label="在 404 页面显示「返回首页」按钮"
+                  />
+                </template>
               </div>
             </div>
 

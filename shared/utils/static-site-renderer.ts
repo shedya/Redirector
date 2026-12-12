@@ -939,6 +939,11 @@ export function renderStaticBlankHtml(): string {
 export function renderStatic404Html(
   domainConfig: Pick<PublicDomainConfig, 'domain' | 'displayName' | 'customPages' | 'homeMode'>,
 ): string {
+  const mode = domainConfig.customPages?.notFoundMode ?? 'blank'
+  if (mode === 'blank') {
+    return renderStaticBlankHtml()
+  }
+
   const title = domainConfig.customPages?.notFoundTitle?.trim() || '链接不存在或已失效'
   const description = domainConfig.customPages?.notFoundDescription?.trim()
     || '您访问的短链或聚合页面可能已过期、被移除，或路径拼写有误。'

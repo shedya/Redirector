@@ -5,6 +5,10 @@ const { data: snapshot } = await useFetch<BuildSnapshot>('/api/_build/snapshot',
   key: 'build-snapshot-404',
 })
 
+const isBlank404 = computed(() => {
+  return (snapshot.value?.domainConfig.customPages?.notFoundMode ?? 'blank') === 'blank'
+})
+
 const notFoundTitle = computed(() => {
   return snapshot.value?.domainConfig.customPages?.notFoundTitle?.trim() || '链接不存在或已失效'
 })
@@ -20,13 +24,15 @@ const showHomeLink = computed(() => {
 })
 
 useHead(() => ({
-  title: `404 · ${notFoundTitle.value}`,
+  title: isBlank404.value ? '' : `404 · ${notFoundTitle.value}`,
   meta: [{ name: 'robots', content: 'noindex, nofollow' }],
 }))
 </script>
 
 <template>
-  <div class="flex min-h-dvh flex-col items-center justify-center bg-default px-4 py-16 text-default">
+  <div v-if="isBlank404" class="min-h-dvh" />
+
+  <div v-else class="flex min-h-dvh flex-col items-center justify-center bg-default px-4 py-16 text-default">
     <div class="w-full max-w-sm rounded-2xl border border-default bg-elevated p-8 text-center shadow-xs">
       <p class="font-mono text-sm font-semibold text-primary">
         404

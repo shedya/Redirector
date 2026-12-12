@@ -187,13 +187,14 @@ describe('static-site-renderer', () => {
   it('builds Direct Upload bundles correctly for all 5 homeModes and customPages copy', () => {
     const card = makeSampleCard()
 
-    // 1. landing with customPages
+    // 1. landing with customPages (custom 404 mode)
     const landing = buildDirectUploadSiteBundle({
       domainConfig: makeBaseDomainConfig({
         homeMode: 'landing',
         customPages: {
           landingTitle: '自定义着陆页标题',
           landingDescription: '自定义着陆页简介内容',
+          notFoundMode: 'custom',
           notFoundTitle: '自定义 404 标题',
           notFoundDescription: '自定义 404 描述',
           notFoundShowHomeLink: false,
@@ -219,7 +220,7 @@ describe('static-site-renderer', () => {
     expect(blankIdx?.content).toContain('noindex,nofollow')
     expect(blankIdx?.content).toContain('<body></body>')
 
-    // 3. 404 mode omits /index.html so Cloudflare returns genuine HTTP 404 via /404.html
+    // 3. 404 mode omits /index.html and emits pure blank /404.html by default (HTTP 404 + blank page)
     const mode404 = buildDirectUploadSiteBundle({
       domainConfig: makeBaseDomainConfig({ homeMode: '404' }),
       routes: [],
@@ -227,7 +228,8 @@ describe('static-site-renderer', () => {
     })
     expect(mode404.files.some(f => f.path === '/index.html')).toBe(false)
     expect(mode404.files.some(f => f.path === '/404.html')).toBe(true)
-    expect(mode404.files.find(f => f.path === '/404.html')?.content).not.toContain('返回首页')
+    expect(mode404.files.find(f => f.path === '/404.html')?.content).toContain('<body></body>')
+    expect(mode404.files.find(f => f.path === '/404.html')?.content).not.toContain('链接不存在或已失效')
 
     // 4. redirect mode omits /index.html and emits root rule in _redirects
     const modeRedirect = buildDirectUploadSiteBundle({
