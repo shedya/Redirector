@@ -16,7 +16,7 @@ Generate safe, catalog-constrained `@json-render/vue` JSON specs for Redirector'
    - **Developer Card**: Left-aligned `ProfileHeader` -> `BadgeGroup` -> 3-column `Metric` `Grid` -> `Divider` -> `Section` with `LinkButton` list -> `Divider` -> `SocialBar`.
 3. **Output a single valid JSON object**:
    - **Without MCP (default for chat / copy-paste)**: Output **one** complete JSON object inside a single ` ```json ` fenced code block (never RFC 6902 JSONL patches unless explicitly requested, no comments, no trailing commas) so the user can paste it directly into **Admin -> 聚合卡片页编辑 -> 自由布局 (JSON) -> 智能粘贴 AI 结果**.
-   - **With WebMCP connected**: Call `upsert_card` with `renderMode: "json-render"` and the generated `jsonSpec` object.
+   - **With Redirector Remote MCP (`/api/mcp`) connected**: Call `upsert_card` with `renderMode: "json-render"` and the generated `jsonSpec` object.
    - **When editing an existing card**: Preserve untouched elements/URLs and output the full updated JSON spec (not a partial diff).
 
 ## Allowed Component Catalog (14 Components)

@@ -24,6 +24,12 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Admin API is disabled on this deployment.' })
   }
 
+  // /api/mcp uses its own strict Bearer Token (SHA-256 hash in D1 or MCP_API_TOKEN env)
+  // so remote MCP clients can connect directly or behind a Cloudflare Access Service Token.
+  if (path === '/api/mcp' || path.startsWith('/api/mcp?') || path.startsWith('/api/mcp/')) {
+    return
+  }
+
   const identity = await verifyAccessRequest(event)
   event.context.auth = identity
 })

@@ -9,7 +9,41 @@ import {
 import { redirectRuleSchema } from './route'
 import { cardConfigSchema } from './card'
 
-export const homeModeSchema = z.enum(['landing', 'redirect', 'card'])
+export const homeModeSchema = z.enum(['landing', 'redirect', 'card', 'blank', '404'])
+
+export const domainCustomPagesSchema = z.object({
+  landingTitle: z.string().trim().max(120).default(''),
+  landingDescription: z.string().trim().max(400).default(''),
+  notFoundTitle: z.string().trim().max(120).default(''),
+  notFoundDescription: z.string().trim().max(400).default(''),
+  notFoundShowHomeLink: z.boolean().default(true),
+})
+
+export type DomainCustomPages = z.infer<typeof domainCustomPagesSchema>
+
+export function createDefaultDomainCustomPages(): DomainCustomPages {
+  return {
+    landingTitle: '',
+    landingDescription: '',
+    notFoundTitle: '',
+    notFoundDescription: '',
+    notFoundShowHomeLink: true,
+  }
+}
+
+/**
+ * Generates a valid Cloudflare Worker script name from a domain hostname
+ * (e.g. `btw.cx` -> `redirector-btw-cx`).
+ */
+export function defaultWorkerNameForDomain(domain: string): string {
+  const slug = domain
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  const candidate = `redirector-${slug || 'site'}`.slice(0, 63).replace(/-+$/g, '')
+  return candidate || 'redirector-site'
+}
 
 export const DEFAULT_POSTHOG_API_HOST = 'https://us.i.posthog.com'
 export const DEFAULT_UMAMI_SCRIPT_URL = 'https://cloud.umami.is/script.js'
@@ -124,12 +158,14 @@ export const domainConfigInputSchema = z.object({
     })
     .transform(v => (v === '' ? undefined : v))
     .optional(),
+  customPages: domainCustomPagesSchema.optional(),
   cacheMaxAgeSeconds: z.number().int().min(0).max(86400).default(60),
 })
 
 export const domainConfigRecordSchema = domainConfigInputSchema.extend({
   deployHookUrl: z.string().trim().optional().default(''),
   analytics: domainAnalyticsSchema.default(() => createEmptyDomainAnalytics()),
+  customPages: domainCustomPagesSchema.default(() => createDefaultDomainCustomPages()),
   createdAt: z.string(),
   updatedAt: z.string(),
 })

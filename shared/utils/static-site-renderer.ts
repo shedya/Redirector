@@ -1,0 +1,1096 @@
+import type { CardConfig, CardThemePreset, SocialPlatform } from '../schemas/card'
+import { validateRedirectTarget } from '../schemas/common'
+import type { DomainAnalytics, DomainConfigRecord, PublicDomainConfig } from '../schemas/domain'
+import type { RedirectRule } from '../schemas/route'
+import type { SystemSettingsRecord } from '../schemas/settings'
+import { hasAnyAnalyticsProvider, isSafeAnalyticsHttpUrl, isValidGa4MeasurementId, mergeDomainAnalytics, resolveDomainAnalytics } from './analytics'
+import { SOCIAL_PLATFORM_META } from './card-themes'
+import {
+  generateHeadersFile,
+  generateRedirectsFile,
+  generateTrackingRedirectHtml,
+  type RedirectConflictError,
+} from './cloudflare-artifacts'
+
+export interface StaticSiteBundleFile {
+  path: string
+  content: string
+  contentType: string
+}
+
+export interface DirectUploadSiteBundle {
+  files: StaticSiteBundleFile[]
+  redirectsContent: string
+  headersContent: string
+  staticRedirects: number
+  dynamicRedirects: number
+  trackedPagesCount: number
+  enabledCardsCount: number
+  warnings: string[]
+  errors: RedirectConflictError[]
+}
+
+interface ThemePalette {
+  isDark: boolean
+  pageBg: string
+  pageText: string
+  cardBg: string
+  cardBorder: string
+  cardShadow: string
+  titleColor: string
+  subtitleColor: string
+  bioColor: string
+  linkBg: string
+  linkHoverBg: string
+  linkText: string
+  linkBorder: string
+  hlBg: string
+  hlHoverBg: string
+  hlText: string
+  hlBorder: string
+  socialBg: string
+  socialHoverBg: string
+  socialText: string
+  socialBorder: string
+  footerColor: string
+  badgeBg: string
+  badgeText: string
+  badgeBorder: string
+  mutedSurface: string
+  defaultAccent: string
+}
+
+const THEME_PALETTES: Record<CardThemePreset, ThemePalette> = {
+  minimal: {
+    isDark: false,
+    pageBg: '#fafafa',
+    pageText: '#18181b',
+    cardBg: '#ffffff',
+    cardBorder: 'rgba(228,228,231,0.9)',
+    cardShadow: '0 2px 10px rgba(0,0,0,0.04)',
+    titleColor: '#09090b',
+    subtitleColor: '#71717a',
+    bioColor: '#52525b',
+    linkBg: '#fafafa',
+    linkHoverBg: '#f4f4f5',
+    linkText: '#18181b',
+    linkBorder: 'rgba(228,228,231,0.95)',
+    hlBg: '#09090b',
+    hlHoverBg: '#27272a',
+    hlText: '#ffffff',
+    hlBorder: '#09090b',
+    socialBg: '#f4f4f5',
+    socialHoverBg: '#e4e4e7',
+    socialText: '#3f3f46',
+    socialBorder: 'transparent',
+    footerColor: '#a1a1aa',
+    badgeBg: '#f4f4f5',
+    badgeText: '#3f3f46',
+    badgeBorder: '#e4e4e7',
+    mutedSurface: 'rgba(24,24,27,0.04)',
+    defaultAccent: '#18181b',
+  },
+  glass: {
+    isDark: false,
+    pageBg: 'linear-gradient(135deg, #eef2ff 0%, #ffffff 50%, #f0f9ff 100%)',
+    pageText: '#0f172a',
+    cardBg: 'rgba(255,255,255,0.78)',
+    cardBorder: 'rgba(255,255,255,0.88)',
+    cardShadow: '0 16px 40px rgba(79,70,229,0.08)',
+    titleColor: '#020617',
+    subtitleColor: 'rgba(79,70,229,0.85)',
+    bioColor: '#475569',
+    linkBg: 'rgba(255,255,255,0.84)',
+    linkHoverBg: '#ffffff',
+    linkText: '#0f172a',
+    linkBorder: 'rgba(226,232,240,0.85)',
+    hlBg: '#4f46e5',
+    hlHoverBg: '#6366f1',
+    hlText: '#ffffff',
+    hlBorder: '#6366f1',
+    socialBg: 'rgba(255,255,255,0.84)',
+    socialHoverBg: '#ffffff',
+    socialText: '#334155',
+    socialBorder: 'rgba(226,232,240,0.85)',
+    footerColor: '#94a3b8',
+    badgeBg: '#eef2ff',
+    badgeText: '#4338ca',
+    badgeBorder: 'rgba(199,210,254,0.8)',
+    mutedSurface: 'rgba(79,70,229,0.05)',
+    defaultAccent: '#4f46e5',
+  },
+  midnight: {
+    isDark: true,
+    pageBg: '#09090b',
+    pageText: '#f4f4f5',
+    cardBg: 'rgba(24,24,27,0.92)',
+    cardBorder: '#27272a',
+    cardShadow: '0 24px 60px rgba(0,0,0,0.55)',
+    titleColor: '#ffffff',
+    subtitleColor: '#a1a1aa',
+    bioColor: '#d4d4d8',
+    linkBg: 'rgba(39,39,42,0.82)',
+    linkHoverBg: '#27272a',
+    linkText: '#f4f4f5',
+    linkBorder: 'rgba(63,63,70,0.85)',
+    hlBg: '#6366f1',
+    hlHoverBg: '#818cf8',
+    hlText: '#ffffff',
+    hlBorder: 'rgba(129,140,248,0.5)',
+    socialBg: '#27272a',
+    socialHoverBg: '#3f3f46',
+    socialText: '#e4e4e7',
+    socialBorder: 'rgba(63,63,70,0.7)',
+    footerColor: '#71717a',
+    badgeBg: '#27272a',
+    badgeText: '#e4e4e7',
+    badgeBorder: '#3f3f46',
+    mutedSurface: 'rgba(255,255,255,0.05)',
+    defaultAccent: '#6366f1',
+  },
+  sunset: {
+    isDark: false,
+    pageBg: 'linear-gradient(180deg, #fffbeb 0%, #fff7ed 55%, #fff1f2 100%)',
+    pageText: '#1c1917',
+    cardBg: 'rgba(255,255,255,0.88)',
+    cardBorder: 'rgba(254,215,170,0.75)',
+    cardShadow: '0 16px 38px rgba(249,115,22,0.1)',
+    titleColor: '#1c1917',
+    subtitleColor: 'rgba(194,65,12,0.85)',
+    bioColor: '#57534e',
+    linkBg: 'rgba(255,247,237,0.82)',
+    linkHoverBg: 'rgba(255,237,213,0.9)',
+    linkText: '#1c1917',
+    linkBorder: 'rgba(254,215,170,0.8)',
+    hlBg: 'linear-gradient(90deg, #f97316 0%, #f43f5e 100%)',
+    hlHoverBg: 'linear-gradient(90deg, #ea580c 0%, #e11d48 100%)',
+    hlText: '#ffffff',
+    hlBorder: 'transparent',
+    socialBg: 'rgba(255,237,213,0.8)',
+    socialHoverBg: 'rgba(254,215,170,0.9)',
+    socialText: '#9a3412',
+    socialBorder: 'transparent',
+    footerColor: '#a8a29e',
+    badgeBg: '#ffedd5',
+    badgeText: '#9a3412',
+    badgeBorder: '#fed7aa',
+    mutedSurface: 'rgba(249,115,22,0.06)',
+    defaultAccent: '#f97316',
+  },
+  forest: {
+    isDark: true,
+    pageBg: 'linear-gradient(180deg, #022c22 0%, #042f2e 55%, #09090b 100%)',
+    pageText: '#ecfdf5',
+    cardBg: 'rgba(2,44,34,0.76)',
+    cardBorder: 'rgba(6,95,70,0.65)',
+    cardShadow: '0 24px 60px rgba(0,0,0,0.45)',
+    titleColor: '#ffffff',
+    subtitleColor: 'rgba(110,231,183,0.92)',
+    bioColor: 'rgba(209,250,229,0.82)',
+    linkBg: 'rgba(6,78,59,0.52)',
+    linkHoverBg: 'rgba(6,78,59,0.82)',
+    linkText: '#ecfdf5',
+    linkBorder: 'rgba(6,95,70,0.75)',
+    hlBg: '#10b981',
+    hlHoverBg: '#34d399',
+    hlText: '#022c22',
+    hlBorder: '#34d399',
+    socialBg: 'rgba(6,78,59,0.65)',
+    socialHoverBg: 'rgba(6,95,70,0.85)',
+    socialText: '#a7f3d0',
+    socialBorder: 'rgba(6,95,70,0.75)',
+    footerColor: 'rgba(52,211,153,0.6)',
+    badgeBg: 'rgba(6,78,59,0.85)',
+    badgeText: '#a7f3d0',
+    badgeBorder: 'rgba(4,120,87,0.8)',
+    mutedSurface: 'rgba(16,185,129,0.08)',
+    defaultAccent: '#10b981',
+  },
+  ocean: {
+    isDark: true,
+    pageBg: 'linear-gradient(135deg, #082f49 0%, #0f172a 55%, #1e1b4b 100%)',
+    pageText: '#f0f9ff',
+    cardBg: 'rgba(15,23,42,0.78)',
+    cardBorder: 'rgba(7,89,133,0.55)',
+    cardShadow: '0 24px 60px rgba(0,0,0,0.45)',
+    titleColor: '#ffffff',
+    subtitleColor: '#7dd3fc',
+    bioColor: '#cbd5e1',
+    linkBg: 'rgba(30,41,59,0.72)',
+    linkHoverBg: '#1e293b',
+    linkText: '#f0f9ff',
+    linkBorder: 'rgba(7,89,133,0.55)',
+    hlBg: '#0ea5e9',
+    hlHoverBg: '#38bdf8',
+    hlText: '#020617',
+    hlBorder: '#38bdf8',
+    socialBg: 'rgba(30,41,59,0.85)',
+    socialHoverBg: 'rgba(12,74,110,0.85)',
+    socialText: '#bae6fd',
+    socialBorder: 'rgba(7,89,133,0.55)',
+    footerColor: '#94a3b8',
+    badgeBg: 'rgba(12,74,110,0.72)',
+    badgeText: '#bae6fd',
+    badgeBorder: 'rgba(3,105,161,0.65)',
+    mutedSurface: 'rgba(14,165,233,0.08)',
+    defaultAccent: '#0ea5e9',
+  },
+}
+
+const RADIUS_MAP: Record<CardConfig['theme']['buttonStyle'], string> = {
+  rounded: '12px',
+  pill: '9999px',
+  sharp: '6px',
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+function safeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+}
+
+function sanitizeHref(raw: unknown): string {
+  if (typeof raw !== 'string') return '#'
+  const trimmed = raw.trim()
+  if (!trimmed) return '#'
+  if (trimmed.startsWith('mailto:')) {
+    return trimmed.length > 7 && !/\s/.test(trimmed) ? trimmed : '#'
+  }
+  return validateRedirectTarget(trimmed) === null ? trimmed : '#'
+}
+
+function sanitizeImageSrc(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('/')) {
+    return !trimmed.startsWith('//') && !/\s/.test(trimmed) ? trimmed : null
+  }
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : null
+  }
+  catch {
+    return null
+  }
+}
+
+function sanitizeCssColor(raw?: string): string | null {
+  if (!raw?.trim()) return null
+  return /^#[0-9a-fA-F]{6}$/.test(raw.trim()) ? raw.trim() : null
+}
+
+function getInitials(title: string): string {
+  const clean = title.trim()
+  if (!clean) return 'R'
+  const parts = clean.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) {
+    return `${parts[0]![0] || ''}${parts[1]![0] || ''}`.toUpperCase()
+  }
+  return clean.slice(0, 2).toUpperCase()
+}
+
+function isExternalHref(href: string): boolean {
+  return href.startsWith('http://') || href.startsWith('https://')
+}
+
+function renderInlineIconSvg(iconName?: string | null, size = 18): string {
+  const key = (iconName || '').trim().toLowerCase()
+  const baseAttr = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`
+
+  if (key.includes('github')) {
+    return `<svg ${baseAttr}><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>`
+  }
+  if (key.endsWith('-x') || key === 'x') {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`
+  }
+  if (key.includes('youtube') || key.includes('play')) {
+    return `<svg ${baseAttr}><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"/></svg>`
+  }
+  if (key.includes('mail')) {
+    return `<svg ${baseAttr}><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`
+  }
+  if (key.includes('globe') || key.includes('website')) {
+    return `<svg ${baseAttr}><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>`
+  }
+  if (key.includes('book')) {
+    return `<svg ${baseAttr}><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>`
+  }
+  if (key.includes('sparkle') || key.includes('star')) {
+    return `<svg ${baseAttr}><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>`
+  }
+  if (key.includes('zap')) {
+    return `<svg ${baseAttr}><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>`
+  }
+  if (key.includes('copy')) {
+    return `<svg ${baseAttr}><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`
+  }
+  if (key.includes('download')) {
+    return `<svg ${baseAttr}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>`
+  }
+  if (key.includes('send') || key.includes('telegram')) {
+    return `<svg ${baseAttr}><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>`
+  }
+  if (key.includes('message') || key.includes('discord') || key.includes('wechat')) {
+    return `<svg ${baseAttr}><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>`
+  }
+  if (key.includes('code')) {
+    return `<svg ${baseAttr}><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`
+  }
+  if (key.includes('shopping')) {
+    return `<svg ${baseAttr}><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>`
+  }
+  if (key.includes('calendar')) {
+    return `<svg ${baseAttr}><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>`
+  }
+  if (key.includes('link')) {
+    return `<svg ${baseAttr}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`
+  }
+  return `<svg ${baseAttr}><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>`
+}
+
+function buildAnalyticsHeadHtml(analytics: DomainAnalytics, domain: string): string {
+  const tags: string[] = []
+  if (analytics.cloudflare.token) {
+    tags.push(
+      `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="${escapeHtml(JSON.stringify({ token: analytics.cloudflare.token }))}"></script>`,
+    )
+  }
+  if (analytics.umami.websiteId && isSafeAnalyticsHttpUrl(analytics.umami.scriptUrl)) {
+    tags.push(
+      `<script defer src="${escapeHtml(analytics.umami.scriptUrl)}" data-website-id="${escapeHtml(analytics.umami.websiteId)}"></script>`,
+    )
+  }
+  if (analytics.plausible.domain && isSafeAnalyticsHttpUrl(analytics.plausible.scriptUrl)) {
+    tags.push(
+      `<script defer src="${escapeHtml(analytics.plausible.scriptUrl)}" data-domain="${escapeHtml(analytics.plausible.domain || domain)}"></script>`,
+    )
+  }
+  if (analytics.ga4.measurementId && isValidGa4MeasurementId(analytics.ga4.measurementId)) {
+    const id = analytics.ga4.measurementId
+    tags.push(
+      `<script async src="https://www.googletagmanager.com/gtag/js?id=${escapeHtml(encodeURIComponent(id))}"></script>`,
+      `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config',${safeInlineJson(id)},{transport_type:'beacon'});</script>`,
+    )
+  }
+  return tags.join('\n')
+}
+
+function buildCardRuntimeScript(params: {
+  domain: string
+  slug: string
+  analytics: DomainAnalytics
+  enableAnalytics: boolean
+}): string {
+  const hasPostHog = params.enableAnalytics
+    && Boolean(params.analytics.posthog.apiKey && isSafeAnalyticsHttpUrl(params.analytics.posthog.apiHost))
+  const hasCustomBeacon = params.enableAnalytics
+    && Boolean(params.analytics.customBeacon.endpointUrl && isSafeAnalyticsHttpUrl(params.analytics.customBeacon.endpointUrl))
+  const hasGa4 = params.enableAnalytics && Boolean(params.analytics.ga4.measurementId)
+
+  const lines: string[] = [
+    '(function(){',
+    `var DOMAIN=${safeInlineJson(params.domain)};`,
+    `var SLUG=${safeInlineJson(params.slug)};`,
+  ]
+
+  if (hasPostHog || hasCustomBeacon || hasGa4) {
+    lines.push(
+      'function sendBeaconJson(u,p,ct){var b=JSON.stringify(p),ok=false;try{if(navigator.sendBeacon){ok=navigator.sendBeacon(u,new Blob([b],{type:"text/plain"}));}}catch(e){}if(!ok&&window.fetch){try{fetch(u,{method:"POST",mode:"cors",keepalive:true,headers:{"Content-Type":ct},body:b}).catch(function(){});}catch(e){}}}',
+      'function getDid(){try{var d=sessionStorage.getItem("__redirector_anon_id")||"";if(!d){d=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():("anon_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,10));sessionStorage.setItem("__redirector_anon_id",d);}return d;}catch(e){return "anon_"+Date.now().toString(36);}}',
+      'function track(ev,props){',
+      hasPostHog
+        ? `var did=getDid();sendBeaconJson(${safeInlineJson(`${params.analytics.posthog.apiHost}/i/v0/e/`)},{api_key:${safeInlineJson(params.analytics.posthog.apiKey)},event:ev==="card_view"?"$pageview":ev,distinct_id:did,properties:Object.assign({distinct_id:did,$process_person_profile:false,$current_url:location.href,$host:location.host||DOMAIN,$pathname:location.pathname,$referrer:document.referrer||"",$lib:"redirector-card-static",card_slug:SLUG},props||{})},"text/plain");`
+        : '',
+      hasCustomBeacon
+        ? `sendBeaconJson(${safeInlineJson(params.analytics.customBeacon.endpointUrl)},Object.assign({event:ev,domain:DOMAIN,cardSlug:SLUG,url:location.href,referrer:document.referrer||"",ts:new Date().toISOString()},props||{}),"application/json");`
+        : '',
+      hasGa4
+        ? 'if(typeof window.gtag==="function"){try{window.gtag("event",ev,Object.assign({card_slug:SLUG,transport_type:"beacon"},props||{}));}catch(e){}}'
+        : '',
+      '}',
+      'track("card_view",{});',
+    )
+  }
+  else {
+    lines.push('function track(){}')
+  }
+
+  lines.push(
+    'var toastEl=document.getElementById("r-toast");var toastTimer=0;',
+    'function showToast(msg){if(!toastEl)return;toastEl.textContent=msg;toastEl.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(function(){toastEl.classList.remove("show");},2200);}',
+    'document.addEventListener("click",function(e){',
+    '  var a=e.target&&e.target.closest?e.target.closest("a[data-track-link]"):null;',
+    '  if(a){track("card_link_click",{target:a.getAttribute("href")||"",title:a.getAttribute("data-track-title")||""});return;}',
+    '  var btn=e.target&&e.target.closest?e.target.closest("button[data-action]"):null;',
+    '  if(!btn)return;',
+    '  var act=btn.getAttribute("data-action");',
+    '  if(act==="copy_text"){',
+    '    var txt=btn.getAttribute("data-copy-text")||"";',
+    '    var msg=btn.getAttribute("data-copy-msg")||"已复制到剪贴板";',
+    '    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(function(){showToast(msg);}).catch(function(){showToast(txt);});}else{showToast(txt);}',
+    '    track("card_action_click",{action:"copy_text",label:btn.textContent||""});',
+    '  }else if(act==="open_url"){',
+    '    var url=btn.getAttribute("data-open-url")||"";',
+    '    if(url){track("card_link_click",{target:url,title:btn.getAttribute("data-open-title")||""});if(url.indexOf("http")===0){window.open(url,"_blank","noopener,noreferrer");}else{window.location.href=url;}}',
+    '  }',
+    '});',
+    '})();',
+  )
+
+  return `<script>${lines.filter(Boolean).join('\n')}</script>`
+}
+
+interface JsonSpecElement {
+  type?: string
+  props?: Record<string, unknown>
+  children?: string[]
+  on?: Record<string, { action?: string, params?: Record<string, unknown> } | Array<{ action?: string, params?: Record<string, unknown> }>>
+}
+
+function renderJsonRenderTree(
+  spec: { root: string, elements: Record<string, JsonSpecElement> },
+  radius: string,
+): string {
+  const visited = new Set<string>()
+
+  const renderNode = (id: string, depth: number): string => {
+    if (depth > 16 || visited.has(id)) return ''
+    const el = spec.elements?.[id]
+    if (!el || typeof el.type !== 'string') return ''
+    visited.add(id)
+
+    const props = (el.props && typeof el.props === 'object') ? el.props : {}
+    const childrenHtml = Array.isArray(el.children)
+      ? el.children.map(childId => renderNode(childId, depth + 1)).join('')
+      : ''
+
+    visited.delete(id)
+
+    const str = (key: string) => (typeof props[key] === 'string' ? (props[key] as string).trim() : '')
+
+    switch (el.type) {
+      case 'Stack': {
+        const dir = props.direction === 'horizontal' ? 'row' : 'column'
+        const gapMap: Record<string, string> = { xs: '6px', sm: '10px', md: '14px', lg: '20px' }
+        const alignMap: Record<string, string> = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch' }
+        const gap = gapMap[String(props.gap || 'md')] || '14px'
+        const align = alignMap[String(props.align || 'stretch')] || 'stretch'
+        const wrap = dir === 'row' ? 'flex-wrap:wrap;' : ''
+        return `<div class="jr-stack" style="display:flex;flex-direction:${dir};gap:${gap};align-items:${align};${wrap}">${childrenHtml}</div>`
+      }
+
+      case 'Grid': {
+        const cols = props.columns === 1 ? 1 : props.columns === 3 ? 3 : 2
+        const gapMap: Record<string, string> = { xs: '8px', sm: '10px', md: '14px' }
+        const gap = gapMap[String(props.gap || 'sm')] || '10px'
+        return `<div class="jr-grid jr-grid-${cols}" style="gap:${gap}">${childrenHtml}</div>`
+      }
+
+      case 'Section': {
+        const title = str('title')
+        const subtitle = str('subtitle')
+        const variant = props.variant === 'accent' ? 'accent' : props.variant === 'outline' ? 'outline' : 'subtle'
+        const padMap: Record<string, string> = { sm: '12px', md: '16px', lg: '20px' }
+        const pad = padMap[String(props.padding || 'md')] || '16px'
+        const header = (title || subtitle)
+          ? `<div class="jr-sec-hd">${title ? `<div class="jr-sec-title">${escapeHtml(title)}</div>` : ''}${subtitle ? `<div class="jr-sec-sub">${escapeHtml(subtitle)}</div>` : ''}</div>`
+          : ''
+        return `<section class="jr-section jr-sec-${variant}" style="padding:${pad};border-radius:${radius}">${header}${childrenHtml}</section>`
+      }
+
+      case 'ProfileHeader': {
+        const title = str('title') || 'Profile'
+        const subtitle = str('subtitle')
+        const bio = str('bio')
+        const badge = str('badge')
+        const avatarSrc = sanitizeImageSrc(props.avatarUrl)
+        const left = props.align === 'left'
+        const avatarHtml = avatarSrc
+          ? `<img class="avatar" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(title)}" loading="eager">`
+          : `<div class="avatar avatar-fallback">${escapeHtml(getInitials(title))}</div>`
+        return `<header class="profile${left ? ' profile-left' : ''}">
+          ${avatarHtml}
+          <div class="profile-meta">
+            <div class="title-row"><h1>${escapeHtml(title)}</h1>${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}</div>
+            ${subtitle ? `<p class="subtitle">${escapeHtml(subtitle)}</p>` : ''}
+            ${bio ? `<p class="bio">${escapeHtml(bio)}</p>` : ''}
+          </div>
+        </header>`
+      }
+
+      case 'SocialBar': {
+        const items = Array.isArray(props.items) ? props.items : []
+        const left = props.align === 'left'
+        const rendered = items.map((raw) => {
+          const item = raw as { platform?: SocialPlatform, url?: string, label?: string }
+          const href = sanitizeHref(item.url)
+          const meta = item.platform ? SOCIAL_PLATFORM_META[item.platform] : undefined
+          const label = item.label?.trim() || meta?.label || 'Link'
+          const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
+          return `<a class="social-btn" href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" data-track-link="1" data-track-title="${escapeHtml(label)}"${ext}>${renderInlineIconSvg(meta?.icon || item.platform, 18)}</a>`
+        }).join('')
+        return `<nav class="socials${left ? ' socials-left' : ''}" aria-label="Social links">${rendered}</nav>`
+      }
+
+      case 'LinkButton': {
+        const title = str('title') || 'Link'
+        const subtitle = str('subtitle')
+        const badge = str('badge')
+        const href = sanitizeHref(props.url)
+        const highlight = Boolean(props.highlight)
+        const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
+        return `<a class="link-btn${highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
+          <span class="link-icon">${renderInlineIconSvg(str('icon'), 18)}</span>
+          <span class="link-body">
+            <span class="link-title">${escapeHtml(title)}${badge ? `<span class="link-badge">${escapeHtml(badge)}</span>` : ''}</span>
+            ${subtitle ? `<span class="link-sub">${escapeHtml(subtitle)}</span>` : ''}
+          </span>
+          <span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 15)}</span>
+        </a>`
+      }
+
+      case 'LinkTile': {
+        const title = str('title') || 'Tile'
+        const desc = str('description')
+        const badge = str('badge')
+        const href = sanitizeHref(props.url)
+        const accent = Boolean(props.accent)
+        const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
+        return `<a class="jr-tile${accent ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
+          <div class="jr-tile-top">
+            <span class="link-icon">${renderInlineIconSvg(str('icon'), 16)}</span>
+            ${badge ? `<span class="link-badge">${escapeHtml(badge)}</span>` : `<span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 14)}</span>`}
+          </div>
+          <div class="jr-tile-title">${escapeHtml(title)}</div>
+          ${desc ? `<div class="jr-tile-desc">${escapeHtml(desc)}</div>` : ''}
+        </a>`
+      }
+
+      case 'Metric': {
+        const label = str('label')
+        const value = str('value')
+        const hint = str('hint')
+        return `<div class="jr-metric" style="border-radius:${radius}">
+          <div class="jr-metric-label">${str('icon') ? `<span class="jr-metric-ic">${renderInlineIconSvg(str('icon'), 13)}</span>` : ''}${escapeHtml(label)}</div>
+          <div class="jr-metric-val">${escapeHtml(value)}</div>
+          ${hint ? `<div class="jr-metric-hint">${escapeHtml(hint)}</div>` : ''}
+        </div>`
+      }
+
+      case 'Callout': {
+        const title = str('title')
+        const body = str('body')
+        const tone = ['info', 'success', 'warning', 'accent'].includes(str('tone')) ? str('tone') : 'info'
+        return `<div class="jr-callout jr-tone-${tone}" style="border-radius:${radius}">
+          <div class="jr-callout-ic">${renderInlineIconSvg(str('icon') || 'sparkles', 16)}</div>
+          <div class="jr-callout-body">
+            <div class="jr-callout-title">${escapeHtml(title)}</div>
+            ${body ? `<div class="jr-callout-text">${escapeHtml(body)}</div>` : ''}
+          </div>
+        </div>`
+      }
+
+      case 'Text': {
+        const content = str('content')
+        const variant = ['heading', 'subheading', 'body', 'muted'].includes(str('variant')) ? str('variant') : 'body'
+        const align = ['left', 'center', 'right'].includes(str('align')) ? str('align') : 'left'
+        return `<p class="jr-text jr-text-${variant}" style="text-align:${align}">${escapeHtml(content)}</p>`
+      }
+
+      case 'BadgeGroup': {
+        const items = Array.isArray(props.items) ? props.items : []
+        const center = props.align === 'center'
+        const pills = items.map((raw) => {
+          const item = raw as { label?: string, tone?: string }
+          const toneClass = item.tone === 'accent' ? ' badge-accent' : ''
+          return `<span class="badge${toneClass}">${escapeHtml(item.label?.trim() || '')}</span>`
+        }).join('')
+        return `<div class="jr-badges${center ? ' center' : ''}">${pills}</div>`
+      }
+
+      case 'ImageCard': {
+        const src = sanitizeImageSrc(props.src)
+        if (!src) return ''
+        const alt = str('alt') || 'Image'
+        const caption = str('caption')
+        const href = props.href ? sanitizeHref(props.href) : null
+        const aspect = props.aspect === 'square' ? '1 / 1' : props.aspect === 'wide' ? '16 / 9' : 'auto'
+        const inner = `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" style="aspect-ratio:${aspect}">${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}`
+        if (href && href !== '#') {
+          const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
+          return `<a class="jr-img-card" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(caption || alt)}"${ext}><figure>${inner}</figure></a>`
+        }
+        return `<figure class="jr-img-card" style="border-radius:${radius}">${inner}</figure>`
+      }
+
+      case 'Divider': {
+        const label = str('label')
+        if (!label) return '<hr class="jr-divider">'
+        return `<div class="jr-divider-labeled"><span>${escapeHtml(label)}</span></div>`
+      }
+
+      case 'ActionButton': {
+        const label = str('label') || 'Action'
+        const hint = str('hint')
+        const variant = props.variant === 'solid' ? 'solid' : props.variant === 'outline' ? 'outline' : 'soft'
+        const rawPress = el.on?.press
+        const pressAction = Array.isArray(rawPress) ? rawPress[0] : rawPress
+        let attrs = ''
+        if (pressAction?.action === 'copy_text' && typeof pressAction.params?.text === 'string') {
+          const msg = typeof pressAction.params.successMessage === 'string' ? pressAction.params.successMessage : '已复制到剪贴板'
+          attrs = `data-action="copy_text" data-copy-text="${escapeHtml(pressAction.params.text)}" data-copy-msg="${escapeHtml(msg)}"`
+        }
+        else if (pressAction?.action === 'open_url' && typeof pressAction.params?.url === 'string') {
+          const safeUrl = sanitizeHref(pressAction.params.url)
+          const title = typeof pressAction.params.title === 'string' ? pressAction.params.title : label
+          attrs = `data-action="open_url" data-open-url="${escapeHtml(safeUrl)}" data-open-title="${escapeHtml(title)}"`
+        }
+        return `<button type="button" class="jr-action jr-action-${variant}" style="border-radius:${radius}" ${attrs}>
+          <span class="link-icon">${renderInlineIconSvg(str('icon') || 'copy', 16)}</span>
+          <span class="link-body"><span class="link-title">${escapeHtml(label)}</span>${hint ? `<span class="link-sub">${escapeHtml(hint)}</span>` : ''}</span>
+        </button>`
+      }
+
+      default:
+        return childrenHtml
+    }
+  }
+
+  return renderNode(spec.root, 0)
+}
+
+export interface RenderStaticCardOptions {
+  domain: string
+  analytics?: DomainAnalytics
+  webAnalyticsToken?: string
+}
+
+export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCardOptions): string {
+  const palette = THEME_PALETTES[card.theme.preset] ?? THEME_PALETTES.minimal
+  const accent = sanitizeCssColor(card.theme.accentColor) ?? palette.defaultAccent
+  const radius = RADIUS_MAP[card.theme.buttonStyle] ?? '12px'
+  const isCompact = card.theme.layout === 'compact'
+  const resolvedAnalytics = resolveDomainAnalytics(options.analytics, options.webAnalyticsToken)
+  const enableAnalytics = card.analytics.enableWebAnalytics !== false
+  const analyticsHead = enableAnalytics && hasAnyAnalyticsProvider(resolvedAnalytics)
+    ? buildAnalyticsHeadHtml(resolvedAnalytics, options.domain)
+    : ''
+
+  const metaTitle = card.seo.metaTitle?.trim() || `${card.title} · ${options.domain}`
+  const metaDesc = card.seo.metaDescription?.trim() || card.bio || card.subtitle || `${card.title} 聚合页`
+  const ogImage = sanitizeImageSrc(card.seo.ogImage) || sanitizeImageSrc(card.avatarUrl)
+
+  let bodyInner = ''
+  if (card.renderMode === 'json-render' && card.jsonSpec?.root && card.jsonSpec.elements) {
+    bodyInner = renderJsonRenderTree(
+      card.jsonSpec as { root: string, elements: Record<string, JsonSpecElement> },
+      radius,
+    )
+  }
+  else {
+    const avatarSrc = sanitizeImageSrc(card.avatarUrl)
+    const avatarHtml = avatarSrc
+      ? `<img class="avatar" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(card.title)}" loading="eager">`
+      : `<div class="avatar avatar-fallback">${escapeHtml(getInitials(card.title))}</div>`
+
+    const socialsHtml = card.socials.length > 0
+      ? `<nav class="socials" aria-label="Social links">${card.socials.map((s) => {
+          const href = sanitizeHref(s.url)
+          const meta = SOCIAL_PLATFORM_META[s.platform]
+          const label = s.label?.trim() || meta?.label || s.platform
+          const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
+          return `<a class="social-btn" href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" data-track-link="1" data-track-title="${escapeHtml(label)}"${ext}>${renderInlineIconSvg(meta?.icon || s.platform, 18)}</a>`
+        }).join('')}</nav>`
+      : ''
+
+    const linksHtml = card.links.filter(l => l.enabled !== false).map((link) => {
+      const href = sanitizeHref(link.url)
+      const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
+      return `<a class="link-btn${link.highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
+        <span class="link-icon">${renderInlineIconSvg(link.icon, 18)}</span>
+        <span class="link-body">
+          <span class="link-title">${escapeHtml(link.title)}${link.badge ? `<span class="link-badge">${escapeHtml(link.badge)}</span>` : ''}</span>
+          ${link.subtitle ? `<span class="link-sub">${escapeHtml(link.subtitle)}</span>` : ''}
+        </span>
+        <span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 15)}</span>
+      </a>`
+    }).join('')
+
+    bodyInner = `
+      <header class="profile">
+        ${avatarHtml}
+        <div class="profile-meta">
+          <div class="title-row"><h1>${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
+          ${card.subtitle ? `<p class="subtitle">${escapeHtml(card.subtitle)}</p>` : ''}
+          ${card.bio ? `<p class="bio">${escapeHtml(card.bio)}</p>` : ''}
+        </div>
+      </header>
+      ${socialsHtml}
+      <div class="links-list">${linksHtml}</div>
+    `
+  }
+
+  const footerHtml = card.footerText?.trim()
+    ? `<footer class="card-footer">${escapeHtml(card.footerText.trim())}</footer>`
+    : ''
+
+  const runtimeScript = buildCardRuntimeScript({
+    domain: options.domain,
+    slug: card.slug,
+    analytics: resolvedAnalytics,
+    enableAnalytics,
+  })
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(metaTitle)}</title>
+<meta name="description" content="${escapeHtml(metaDesc)}">
+<meta property="og:title" content="${escapeHtml(metaTitle)}">
+<meta property="og:description" content="${escapeHtml(metaDesc)}">
+<meta property="og:type" content="website">
+${ogImage ? `<meta property="og:image" content="${escapeHtml(ogImage)}">` : ''}
+${card.seo.noindex ? '<meta name="robots" content="noindex,nofollow">' : ''}
+${analyticsHead}
+<style>
+:root{--accent:${accent};--card-bg:${palette.cardBg};--card-border:${palette.cardBorder};--title:${palette.titleColor};--sub:${palette.subtitleColor};--bio:${palette.bioColor};--link-bg:${palette.linkBg};--link-hover:${palette.linkHoverBg};--link-text:${palette.linkText};--link-border:${palette.linkBorder};--hl-bg:${palette.hlBg};--hl-hover:${palette.hlHoverBg};--hl-text:${palette.hlText};--hl-border:${palette.hlBorder};--social-bg:${palette.socialBg};--social-hover:${palette.socialHoverBg};--social-text:${palette.socialText};--social-border:${palette.socialBorder};--footer:${palette.footerColor};--badge-bg:${palette.badgeBg};--badge-text:${palette.badgeText};--badge-border:${palette.badgeBorder};--muted:${palette.mutedSurface}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:${isCompact ? '20px 14px' : '32px 16px'};font-family:ui-sans-serif,system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:${palette.pageBg};color:${palette.pageText};-webkit-font-smoothing:antialiased}
+.shell{width:100%;max-width:${isCompact ? '440px' : '500px'}}
+.card{background:var(--card-bg);border:1px solid var(--card-border);box-shadow:${palette.cardShadow};border-radius:24px;padding:${isCompact ? '22px 18px' : '30px 24px'};backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.profile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;margin-bottom:18px}
+.profile-left{flex-direction:row;align-items:center;text-align:left;gap:14px}
+.avatar{width:76px;height:76px;border-radius:9999px;object-fit:cover;border:2px solid var(--card-border);flex-shrink:0}
+.avatar-fallback{display:grid;place-items:center;background:var(--accent);color:#fff;font-size:24px;font-weight:700;letter-spacing:.02em}
+.profile-meta{min-width:0}
+.title-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.profile-left .title-row{justify-content:flex-start}
+h1{margin:0;font-size:22px;line-height:1.25;font-weight:700;color:var(--title);letter-spacing:-.01em}
+.subtitle{margin:4px 0 0;font-size:13px;font-weight:500;color:var(--sub)}
+.bio{margin:8px 0 0;font-size:14px;line-height:1.6;color:var(--bio)}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:9999px;background:var(--badge-bg);color:var(--badge-text);border:1px solid var(--badge-border)}
+.badge-accent{background:var(--accent);color:#fff;border-color:transparent}
+.socials{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.socials-left{justify-content:flex-start}
+.social-btn{width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;text-decoration:none;background:var(--social-bg);color:var(--social-text);border:1px solid var(--social-border);transition:transform .15s ease,background .15s ease}
+.social-btn:hover{background:var(--social-hover);transform:translateY(-2px)}
+.links-list{display:flex;flex-direction:column;gap:10px}
+.link-btn,.jr-action{width:100%;display:flex;align-items:center;gap:12px;padding:13px 15px;text-decoration:none;background:var(--link-bg);color:var(--link-text);border:1px solid var(--link-border);transition:transform .15s ease,background .15s ease,box-shadow .15s ease;cursor:pointer;font:inherit;text-align:left}
+.link-btn:hover,.jr-action:hover{background:var(--link-hover);transform:translateY(-1px)}
+.link-btn.is-hl,.jr-tile.is-hl,.jr-action-solid{background:var(--hl-bg);color:var(--hl-text);border-color:var(--hl-border)}
+.link-btn.is-hl:hover,.jr-tile.is-hl:hover,.jr-action-solid:hover{background:var(--hl-hover)}
+.jr-action-outline{background:transparent}
+.link-icon{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--muted);flex-shrink:0}
+.is-hl .link-icon,.jr-action-solid .link-icon{background:rgba(255,255,255,0.16)}
+.link-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.link-title{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.link-sub{font-size:12px;opacity:.72;line-height:1.4;overflow:hidden;text-overflow:ellipsis}
+.link-badge{font-size:10px;font-weight:700;padding:1px 6px;border-radius:9999px;background:var(--muted);letter-spacing:.02em}
+.link-arrow{opacity:.55;flex-shrink:0;display:grid;place-items:center}
+.jr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.jr-grid-1{grid-template-columns:1fr}
+.jr-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:420px){.jr-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.jr-section{border:1px solid var(--link-border)}
+.jr-sec-subtle{background:var(--muted)}
+.jr-sec-outline{background:transparent}
+.jr-sec-accent{background:var(--muted);border-color:var(--accent)}
+.jr-sec-hd{margin-bottom:10px}
+.jr-sec-title{font-size:13px;font-weight:700;color:var(--title)}
+.jr-sec-sub{font-size:12px;color:var(--bio);margin-top:2px}
+.jr-tile{display:flex;flex-direction:column;gap:6px;padding:13px;text-decoration:none;background:var(--link-bg);color:var(--link-text);border:1px solid var(--link-border);transition:transform .15s ease,background .15s ease}
+.jr-tile:hover{background:var(--link-hover);transform:translateY(-1px)}
+.jr-tile-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.jr-tile-title{font-size:14px;font-weight:600;line-height:1.3}
+.jr-tile-desc{font-size:12px;opacity:.74;line-height:1.4}
+.jr-metric{padding:12px;background:var(--link-bg);border:1px solid var(--link-border)}
+.jr-metric-label{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--sub);font-weight:500}
+.jr-metric-ic{display:inline-flex}
+.jr-metric-val{font-size:20px;font-weight:700;color:var(--title);margin-top:4px;letter-spacing:-.02em}
+.jr-metric-hint{font-size:11px;color:var(--bio);margin-top:2px}
+.jr-callout{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:var(--muted);border:1px solid var(--link-border)}
+.jr-tone-accent{border-color:var(--accent)}
+.jr-tone-success{border-color:rgba(16,185,129,.45)}
+.jr-tone-warning{border-color:rgba(245,158,11,.45)}
+.jr-callout-ic{color:var(--accent);flex-shrink:0;margin-top:1px}
+.jr-callout-title{font-size:13px;font-weight:700;color:var(--title)}
+.jr-callout-text{font-size:12px;color:var(--bio);margin-top:3px;line-height:1.5}
+.jr-text{margin:0;line-height:1.55}
+.jr-text-heading{font-size:17px;font-weight:700;color:var(--title)}
+.jr-text-subheading{font-size:14px;font-weight:600;color:var(--title)}
+.jr-text-body{font-size:13px;color:var(--bio)}
+.jr-text-muted{font-size:12px;color:var(--footer)}
+.jr-badges{display:flex;flex-wrap:wrap;gap:6px}
+.jr-badges.center{justify-content:center}
+.jr-img-card{display:block;margin:0;overflow:hidden;border:1px solid var(--link-border);background:var(--link-bg);text-decoration:none;color:inherit}
+.jr-img-card figure{margin:0}
+.jr-img-card img{display:block;width:100%;object-fit:cover}
+.jr-img-card figcaption{padding:8px 12px;font-size:12px;color:var(--bio)}
+.jr-divider{border:0;border-top:1px solid var(--link-border);margin:6px 0}
+.jr-divider-labeled{display:flex;align-items:center;gap:10px;color:var(--footer);font-size:11px;margin:4px 0}
+.jr-divider-labeled::before,.jr-divider-labeled::after{content:"";flex:1;height:1px;background:var(--link-border)}
+.card-footer{margin-top:20px;text-align:center;font-size:12px;color:var(--footer)}
+.r-toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,16px);background:#18181b;color:#fff;padding:8px 16px;border-radius:9999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.r-toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<main class="shell">
+  <article class="card">
+    ${bodyInner}
+    ${footerHtml}
+  </article>
+</main>
+<div id="r-toast" class="r-toast" role="status" aria-live="polite"></div>
+${runtimeScript}
+</body>
+</html>
+`
+}
+
+export function renderStaticLandingHtml(
+  domainConfig: Pick<PublicDomainConfig, 'domain' | 'displayName' | 'customPages' | 'analytics' | 'webAnalyticsToken'>,
+  enabledCards: CardConfig[],
+): string {
+  const title = domainConfig.customPages?.landingTitle?.trim() || domainConfig.displayName || domainConfig.domain
+  const description = domainConfig.customPages?.landingDescription?.trim()
+    || '边缘短链与聚合卡片分发节点 · 由 Cloudflare Workers Static Assets 零额度驱动'
+  const resolvedAnalytics = resolveDomainAnalytics(domainConfig.analytics, domainConfig.webAnalyticsToken)
+  const analyticsHead = hasAnyAnalyticsProvider(resolvedAnalytics)
+    ? buildAnalyticsHeadHtml(resolvedAnalytics, domainConfig.domain)
+    : ''
+
+  const cardsHtml = enabledCards.length > 0
+    ? `<section class="cards"><h2>聚合卡片</h2><div class="grid">${enabledCards.map(card => `
+        <a class="item" href="/${escapeHtml(card.slug)}">
+          <div class="item-head"><strong>${escapeHtml(card.title)}</strong><code>/${escapeHtml(card.slug)}</code></div>
+          ${(card.bio || card.subtitle) ? `<p>${escapeHtml(card.bio || card.subtitle || '')}</p>` : ''}
+        </a>`).join('')}</div></section>`
+    : ''
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<meta name="description" content="${escapeHtml(description)}">
+${analyticsHead}
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:32px 16px;font-family:ui-sans-serif,system-ui,-apple-system,"PingFang SC",sans-serif;background:#fafafa;color:#18181b}
+@media(prefers-color-scheme:dark){body{background:#09090b;color:#f4f4f5}.panel{background:#18181b;border-color:#27272a}.item{background:#09090b;border-color:#27272a}.item:hover{border-color:#52525b}code{background:#27272a;color:#e4e4e7}}
+.panel{width:100%;max-width:600px;background:#fff;border:1px solid #e4e4e7;border-radius:20px;padding:32px 28px;text-align:center}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:9999px;background:rgba(16,185,129,.12);color:#10b981;margin-bottom:14px}
+h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.02em}
+.desc{margin:10px auto 0;max-width:460px;font-size:14px;line-height:1.65;opacity:.75}
+.cards{margin-top:26px;text-align:left}
+.cards h2{margin:0 0 10px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;opacity:.55}
+.grid{display:grid;gap:10px}
+.item{display:block;padding:14px 16px;border-radius:12px;border:1px solid #e4e4e7;background:#fafafa;text-decoration:none;color:inherit;transition:border-color .15s ease,transform .15s ease}
+.item:hover{border-color:#a1a1aa;transform:translateY(-1px)}
+.item-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.item p{margin:6px 0 0;font-size:12px;opacity:.72;line-height:1.45}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:2px 6px;border-radius:6px;background:#f4f4f5}
+</style>
+</head>
+<body>
+<main class="panel">
+  <span class="pill">${escapeHtml(domainConfig.domain)}</span>
+  <h1>${escapeHtml(title)}</h1>
+  <p class="desc">${escapeHtml(description)}</p>
+  ${cardsHtml}
+</main>
+</body>
+</html>
+`
+}
+
+export function renderStaticBlankHtml(): string {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title></title>
+</head>
+<body></body>
+</html>
+`
+}
+
+export function renderStatic404Html(
+  domainConfig: Pick<PublicDomainConfig, 'domain' | 'displayName' | 'customPages' | 'homeMode'>,
+): string {
+  const title = domainConfig.customPages?.notFoundTitle?.trim() || '链接不存在或已失效'
+  const description = domainConfig.customPages?.notFoundDescription?.trim()
+    || '您访问的短链或聚合页面可能已过期、被移除，或路径拼写有误。'
+  const showHomeLink = domainConfig.customPages?.notFoundShowHomeLink !== false
+    && domainConfig.homeMode !== '404'
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>404 · ${escapeHtml(title)}</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;font-family:ui-sans-serif,system-ui,-apple-system,"PingFang SC",sans-serif;background:#fafafa;color:#18181b}
+@media(prefers-color-scheme:dark){body{background:#09090b;color:#f4f4f5}.btn{background:#f4f4f5;color:#09090b}}
+.box{text-align:center;max-width:420px}
+.code{font-size:64px;font-weight:800;letter-spacing:-.04em;opacity:.14;line-height:1;margin:0}
+h1{margin:12px 0 8px;font-size:20px;font-weight:700}
+p{margin:0;font-size:14px;line-height:1.65;opacity:.7}
+.btn{display:inline-block;margin-top:20px;padding:9px 18px;border-radius:10px;background:#18181b;color:#fff;text-decoration:none;font-size:13px;font-weight:600}
+</style>
+</head>
+<body>
+<main class="box">
+  <p class="code">404</p>
+  <h1>${escapeHtml(title)}</h1>
+  <p>${escapeHtml(description)}</p>
+  ${showHomeLink ? '<a class="btn" href="/">返回首页</a>' : ''}
+</main>
+</body>
+</html>
+`
+}
+
+export function buildDirectUploadSiteBundle(params: {
+  domainConfig: DomainConfigRecord | PublicDomainConfig
+  routes: RedirectRule[]
+  cards: CardConfig[]
+  globalSettings?: Pick<SystemSettingsRecord, 'defaultAnalytics' | 'defaultRedirectStatus' | 'defaultCacheMaxAgeSeconds'>
+  now?: Date
+}): DirectUploadSiteBundle {
+  const { domainConfig, routes, cards, globalSettings, now } = params
+  const enabledCards = cards.filter(c => c.enabled)
+  const effectiveAnalytics = mergeDomainAnalytics(
+    globalSettings?.defaultAnalytics,
+    domainConfig.analytics,
+    domainConfig.webAnalyticsToken,
+  )
+
+  const redirects = generateRedirectsFile(routes, {
+    domain: domainConfig.domain,
+    cardSlugs: enabledCards.map(c => c.slug),
+    homeMode: domainConfig.homeMode,
+    homeRedirectUrl: domainConfig.homeRedirectUrl,
+    homeRedirectStatus: domainConfig.defaultRedirectStatus ?? globalSettings?.defaultRedirectStatus ?? 302,
+    webAnalyticsToken: effectiveAnalytics.cloudflare.token,
+    analytics: effectiveAnalytics,
+    now,
+  })
+
+  const headers = generateHeadersFile({
+    domain: domainConfig.domain,
+    cacheMaxAgeSeconds: domainConfig.cacheMaxAgeSeconds ?? globalSettings?.defaultCacheMaxAgeSeconds ?? 60,
+    enableAdmin: false,
+  })
+
+  const errors: RedirectConflictError[] = [
+    ...redirects.errors,
+    ...headers.errors.map(message => ({ code: 'LINE_TOO_LONG' as const, message })),
+  ]
+
+  const files: StaticSiteBundleFile[] = []
+  const effectiveConfig = {
+    ...domainConfig,
+    analytics: effectiveAnalytics,
+    webAnalyticsToken: effectiveAnalytics.cloudflare.token,
+  }
+
+  // 1. Root page `/index.html` (omitted for `404` so CF serves real HTTP 404 via /404.html,
+  //    and omitted for `redirect` so `_redirects` `/ <target> <status>` handles root cleanly)
+  if (domainConfig.homeMode === 'blank') {
+    files.push({
+      path: '/index.html',
+      content: renderStaticBlankHtml(),
+      contentType: 'text/html; charset=utf-8',
+    })
+  }
+  else if (domainConfig.homeMode === 'card') {
+    const homeCard = enabledCards.find(c => c.slug === domainConfig.homeCardSlug) ?? enabledCards[0]
+    files.push({
+      path: '/index.html',
+      content: homeCard
+        ? renderStaticCardHtml(homeCard, {
+            domain: domainConfig.domain,
+            analytics: effectiveAnalytics,
+          })
+        : renderStaticLandingHtml(effectiveConfig, enabledCards),
+      contentType: 'text/html; charset=utf-8',
+    })
+  }
+  else if (domainConfig.homeMode === 'landing') {
+    files.push({
+      path: '/index.html',
+      content: renderStaticLandingHtml(effectiveConfig, enabledCards),
+      contentType: 'text/html; charset=utf-8',
+    })
+  }
+
+  // 2. Always emit `/404.html` for `not_found_handling: "404-page"`
+  files.push({
+    path: '/404.html',
+    content: renderStatic404Html(effectiveConfig),
+    contentType: 'text/html; charset=utf-8',
+  })
+
+  // 3. Emit enabled aggregator cards at `/{slug}/index.html`
+  for (const card of enabledCards) {
+    files.push({
+      path: `/${card.slug}/index.html`,
+      content: renderStaticCardHtml(card, {
+        domain: domainConfig.domain,
+        analytics: effectiveAnalytics,
+      }),
+      contentType: 'text/html; charset=utf-8',
+    })
+  }
+
+  // 4. Emit tracked static redirect pages `<source>.html` (served at `<source>` with HTTP 200)
+  for (const tracked of redirects.trackedRoutes) {
+    files.push({
+      path: tracked.outputFile,
+      content: generateTrackingRedirectHtml({
+        source: tracked.source,
+        target: tracked.target,
+        domain: domainConfig.domain,
+        analytics: effectiveAnalytics,
+      }),
+      contentType: 'text/html; charset=utf-8',
+    })
+  }
+
+  return {
+    files,
+    redirectsContent: redirects.content,
+    headersContent: headers.content,
+    staticRedirects: redirects.staticCount,
+    dynamicRedirects: redirects.dynamicCount,
+    trackedPagesCount: redirects.trackedRoutes.length,
+    enabledCardsCount: enabledCards.length,
+    warnings: redirects.warnings,
+    errors,
+  }
+}

@@ -21,10 +21,25 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const hasDirectDeploy = Boolean(
+    settings.cfDeployApiToken?.trim() || env.CF_DEPLOY_API_TOKEN?.trim(),
+  )
+  const hasMcpToken = Boolean(
+    settings.mcpTokenHash?.trim() || env.MCP_API_TOKEN?.trim(),
+  )
+
   return {
     user: auth ?? null,
     siteDomain: env.SITE_DOMAIN ? normalizeDomain(env.SITE_DOMAIN) : null,
     adminEnabled: env.ENABLE_ADMIN !== 'false',
+    hasDirectDeploy,
+    mcp: {
+      enabled: settings.mcpEnabled !== false,
+      hasToken: hasMcpToken,
+      tokenPreview: settings.mcpTokenHash?.trim()
+        ? (settings.mcpTokenPreview || 'rdr_****')
+        : (env.MCP_API_TOKEN?.trim() ? 'env:MCP_API_TOKEN' : undefined),
+    },
     authConfigStatus: {
       configured: effective.source !== 'unconfigured',
       source: effective.source,

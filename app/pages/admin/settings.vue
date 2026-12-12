@@ -5,7 +5,7 @@ import type { RedirectStatus } from '~~/shared/schemas/common'
 import type { DomainAnalytics } from '~~/shared/schemas/domain'
 import {
   systemSettingsInputSchema,
-  type SystemSettingsRecord,
+  type PublicSystemSettings,
 } from '~~/shared/schemas/settings'
 import {
   createDefaultDomainAnalytics,
@@ -38,7 +38,7 @@ interface EffectiveAuthInfo {
 }
 
 interface SettingsResponse {
-  settings: SystemSettingsRecord
+  settings: PublicSystemSettings
   effectiveAuth: EffectiveAuthInfo
 }
 
@@ -48,6 +48,11 @@ const updatedAt = ref<string | null>(null)
 const updatedBy = ref<string | null>(null)
 const effectiveAuth = ref<EffectiveAuthInfo | null>(null)
 const selectedBuildDomain = ref('')
+const hasCfDeployApiToken = ref(false)
+const cfDeployApiTokenPreview = ref<string | undefined>(undefined)
+const clearExistingDeployToken = ref(false)
+const hasMcpToken = ref(false)
+const mcpTokenPreview = ref<string | undefined>(undefined)
 
 const formSchema = systemSettingsInputSchema
 type FormSchema = z.output<typeof formSchema>
@@ -61,6 +66,8 @@ const formState = reactive<{
   cfAccountId: string
   cfD1DatabaseId: string
   d1DatabaseName: string
+  cfDeployApiToken: string
+  mcpEnabled: boolean
 }>({
   cfAccessTeamDomain: '',
   cfAccessAud: '',
@@ -70,6 +77,8 @@ const formState = reactive<{
   cfAccountId: '',
   cfD1DatabaseId: '',
   d1DatabaseName: 'redirector-db',
+  cfDeployApiToken: '',
+  mcpEnabled: true,
 })
 
 const POSTHOG_CLOUD_PRESETS = [
@@ -171,24 +180,35 @@ function formatTime(iso?: string | null): string {
   return new Date(iso).toLocaleString('zh-CN', { hour12: false })
 }
 
+function applySettingsResponse(res: SettingsResponse) {
+  const s = res.settings
+  Object.assign(formState, {
+    cfAccessTeamDomain: s.cfAccessTeamDomain || '',
+    cfAccessAud: s.cfAccessAud || '',
+    defaultRedirectStatus: s.defaultRedirectStatus,
+    defaultCacheMaxAgeSeconds: s.defaultCacheMaxAgeSeconds,
+    defaultAnalytics: resolveDomainAnalytics(s.defaultAnalytics),
+    cfAccountId: s.cfAccountId || '',
+    cfD1DatabaseId: s.cfD1DatabaseId || '',
+    d1DatabaseName: s.d1DatabaseName || 'redirector-db',
+    cfDeployApiToken: '',
+    mcpEnabled: s.mcpEnabled !== false,
+  })
+  hasCfDeployApiToken.value = Boolean(s.hasCfDeployApiToken)
+  cfDeployApiTokenPreview.value = s.cfDeployApiTokenPreview
+  clearExistingDeployToken.value = false
+  hasMcpToken.value = Boolean(s.hasMcpToken)
+  mcpTokenPreview.value = s.mcpTokenPreview
+  updatedAt.value = s.updatedAt
+  updatedBy.value = s.updatedBy
+  effectiveAuth.value = res.effectiveAuth
+}
+
 async function loadSettings() {
   loading.value = true
   try {
     const res = await $fetch<SettingsResponse>('/api/settings')
-    const s = res.settings
-    Object.assign(formState, {
-      cfAccessTeamDomain: s.cfAccessTeamDomain || '',
-      cfAccessAud: s.cfAccessAud || '',
-      defaultRedirectStatus: s.defaultRedirectStatus,
-      defaultCacheMaxAgeSeconds: s.defaultCacheMaxAgeSeconds,
-      defaultAnalytics: resolveDomainAnalytics(s.defaultAnalytics),
-      cfAccountId: s.cfAccountId || '',
-      cfD1DatabaseId: s.cfD1DatabaseId || '',
-      d1DatabaseName: s.d1DatabaseName || 'redirector-db',
-    })
-    updatedAt.value = s.updatedAt
-    updatedBy.value = s.updatedBy
-    effectiveAuth.value = res.effectiveAuth
+    applySettingsResponse(res)
   }
   catch (err) {
     toast.add({
@@ -205,13 +225,17 @@ async function loadSettings() {
 async function onSubmit(event: FormSubmitEvent<FormSchema>) {
   saving.value = true
   try {
+    const payload = {
+      ...event.data,
+      cfDeployApiToken: clearExistingDeployToken.value
+        ? ''
+        : (formState.cfDeployApiToken.trim() ? formState.cfDeployApiToken.trim() : undefined),
+    }
     const res = await $fetch<SettingsResponse & { ok: boolean }>('/api/settings', {
       method: 'PUT',
-      body: event.data,
+      body: payload,
     })
-    updatedAt.value = res.settings.updatedAt
-    updatedBy.value = res.settings.updatedBy
-    effectiveAuth.value = res.effectiveAuth
+    applySettingsResponse(res)
     await refreshAuthSession()
     toast.add({
       title: '系统设置已保存到 D1',
@@ -276,8 +300,8 @@ onMounted(() => {
           color="primary"
           variant="subtle"
           icon="i-lucide-sliders-horizontal"
-          title="后台集中配置 · 极简环境变量部署"
-          description="管理后台 Worker 无需必填任何环境变量：Zero Trust Access、全局默认状态码、缓存策略与 6 平台统计均持久化在私有 D1 中；公开域名构建使用 pnpm run build:site，仅需 SITE_DOMAIN 与 CF_API_TOKEN。"
+          title="后台集中配置 · 极简零环境变量部署"
+          description="管理后台 Worker 无需必填任何环境变量：配置好下方 Cloudflare API Token 后，新增任意域名（如 btw.cx）即可在后台 2 秒一键直推纯静态 0 额度 Worker 并自动绑定域名，无需再手动建 Git 项目或配 Deploy Hook。"
         />
 
         <UForm
@@ -287,6 +311,86 @@ onMounted(() => {
           class="space-y-6"
           @submit="onSubmit"
         >
+          <!-- 0. Cloudflare 1-Click Direct Upload Deploy -->
+          <section class="space-y-4 rounded-2xl border border-default bg-elevated p-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="flex items-center gap-2 text-base font-semibold text-highlighted">
+                  <UIcon name="i-lucide-rocket" class="size-4.5 text-primary" />
+                  Cloudflare 一键直推部署（Direct Upload · 推荐）
+                </h2>
+                <p class="mt-1 text-xs text-muted">
+                  填写 API Token 后，任意托管域名点击「一键部署」直接通过 Cloudflare Workers Static Assets API 推送纯静态资产（无 JS 脚本，0 公开 Worker 额度，~2 秒生效），并自动绑定自定义域名。
+                </p>
+              </div>
+              <UBadge
+                :color="hasCfDeployApiToken ? 'success' : 'warning'"
+                variant="subtle"
+                size="sm"
+                :label="hasCfDeployApiToken ? `已就绪 (${cfDeployApiTokenPreview || '已配置'})` : '未配置（需填 Hook 或配此 Token）'"
+              />
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField
+                name="cfDeployApiToken"
+                label="Cloudflare API Token"
+                hint="仅存 D1 · 不回显明文"
+                :description="hasCfDeployApiToken ? '留空表示保留当前已存 Token；输入新 Token 将覆盖。' : '在 Cloudflare Dashboard → My Profile → API Tokens → Create Custom Token 创建。'"
+              >
+                <UInput
+                  v-model="formState.cfDeployApiToken"
+                  type="password"
+                  placeholder="粘贴 Cloudflare Custom API Token"
+                  :disabled="clearExistingDeployToken"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+
+              <UFormField
+                name="cfAccountId"
+                label="Cloudflare Account ID"
+                hint="可选 · 留空自动识别"
+                description="单账号可留空（需 Token 含 Account Settings Read）；多账号时请显式填写。"
+              >
+                <UInput
+                  v-model="formState.cfAccountId"
+                  placeholder="留空则从 Token 自动发现"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+            </div>
+
+            <UCheckbox
+              v-if="hasCfDeployApiToken && cfDeployApiTokenPreview !== 'env:CF_DEPLOY_API_TOKEN'"
+              v-model="clearExistingDeployToken"
+              label="清除当前已保存的 Cloudflare API Token"
+            />
+
+            <div class="rounded-xl border border-muted bg-default/70 p-3.5 text-xs text-muted space-y-1.5">
+              <p class="font-medium text-highlighted">
+                推荐的最小 API Token 权限清单：
+              </p>
+              <ul class="list-disc space-y-1 pl-4">
+                <li><code class="font-mono text-default">Account → Workers Scripts → Edit</code>（<strong>必填</strong>：直推静态资产与创建纯静态 Worker）</li>
+                <li><code class="font-mono text-default">Account → Account Settings → Read</code>（可选：留空 Account ID 时自动发现账号）</li>
+                <li><code class="font-mono text-default">Zone → Zone → Read</code> + <code class="font-mono text-default">Zone → Workers Routes → Edit</code>（可选：自动绑定 <code class="font-mono">btw.cx</code> 等自定义域名）</li>
+              </ul>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 border-t border-muted pt-3.5">
+              <div class="space-y-0.5">
+                <p class="text-xs font-medium text-highlighted">
+                  远程 MCP 服务（<code class="font-mono">/api/mcp</code> · Streamable HTTP）
+                </p>
+                <p class="text-[11px] text-muted">
+                  开启后可用 Cursor / Claude Code / Antigravity 直连本后台管理短链、生成卡片并触发一键部署。Token 请点击左下角「远程 MCP」生成（当前：{{ hasMcpToken ? mcpTokenPreview : '未生成' }}）。
+                </p>
+              </div>
+              <USwitch v-model="formState.mcpEnabled" label="启用 /api/mcp" />
+            </div>
+          </section>
+
           <!-- 1. Zero Trust Access Settings -->
           <section class="space-y-4 rounded-2xl border border-default bg-elevated p-5">
             <div class="flex flex-wrap items-start justify-between gap-3">

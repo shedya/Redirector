@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { extractLinksFromJsonSpec } from '~~/shared/json-render/card-catalog'
 import type { CardConfig, CardLinkItem, CardSocialItem } from '~~/shared/schemas/card'
 import type { DomainAnalytics } from '~~/shared/schemas/domain'
 import { sendClientAnalyticsBeacon } from '~~/shared/utils/analytics'
@@ -104,55 +103,6 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
     return
   }
   trackClick(url, title)
-}
-
-if (!props.preview) {
-  const getCardLinksTool = defineAgentTool({
-    name: 'get_card_links',
-    description: 'Read the profile, social accounts, and featured links on this bio-link card page. Use when the user asks for links, handles, or contact details from this page.',
-    annotations: {
-      readOnlyHint: true,
-      untrustedContentHint: true,
-    },
-    execute() {
-      if (isJsonRenderMode.value && props.card.jsonSpec) {
-        const extracted = extractLinksFromJsonSpec(props.card.jsonSpec)
-        return {
-          slug: props.card.slug,
-          renderMode: 'json-render',
-          title: props.card.title,
-          subtitle: props.card.subtitle || undefined,
-          bio: props.card.bio || undefined,
-          badge: props.card.badge || undefined,
-          socials: extracted.socials.slice(0, 12),
-          links: extracted.links.slice(0, 20),
-        }
-      }
-
-      return {
-        slug: props.card.slug,
-        renderMode: 'standard',
-        title: props.card.title,
-        subtitle: props.card.subtitle || undefined,
-        bio: props.card.bio || undefined,
-        badge: props.card.badge || undefined,
-        socials: (props.card.socials ?? []).slice(0, 12).map(s => ({
-          platform: s.platform,
-          label: s.label || SOCIAL_PLATFORM_META[s.platform]?.label || s.platform,
-          url: s.url,
-        })),
-        links: enabledLinks.value.slice(0, 20).map(l => ({
-          title: l.title,
-          subtitle: l.subtitle || undefined,
-          url: l.url,
-          badge: l.badge || undefined,
-          highlight: l.highlight || undefined,
-        })),
-      }
-    },
-  })
-
-  useAgentTool(getCardLinksTool)
 }
 </script>
 

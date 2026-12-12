@@ -119,12 +119,6 @@ export default defineNuxtConfig({
     },
   },
 
-  experimental: {
-    webmcp: enableAdmin
-      ? { navigate: true }
-      : { navigate: false },
-  },
-
   runtimeConfig: {
     public: {
       siteDomain,
@@ -231,6 +225,13 @@ export default defineNuxtConfig({
         const prerendered404 = join(publicDir, '404', 'index.html')
         if (existsSync(prerendered404)) {
           await copyFile(prerendered404, root404)
+        }
+
+        // 3b. When building a public site with homeMode='404' or 'redirect', omit /index.html so
+        //     Cloudflare Static Assets serves real HTTP 404 (via /404.html) or edge `_redirects`.
+        const effectiveHomeMode = latestSnapshot?.domainConfig.homeMode
+        if (!enableAdmin && (effectiveHomeMode === '404' || effectiveHomeMode === 'redirect')) {
+          await rm(join(publicDir, 'index.html'), { force: true })
         }
 
         // 4. Patch Nitro-generated `.output/server/wrangler.json`:

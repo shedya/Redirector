@@ -25,6 +25,12 @@ export interface AuthConfigStatus {
   detectedAud: string | null
 }
 
+export interface McpServerStatus {
+  enabled: boolean
+  hasToken: boolean
+  tokenPreview?: string
+}
+
 export interface SystemDefaultsState {
   defaultRedirectStatus: RedirectStatus
   defaultCacheMaxAgeSeconds: number
@@ -46,6 +52,11 @@ export function extractErrorMessage(err: unknown, fallback = '操作失败'): st
 export function useAdminState() {
   const user = useState<AuthUserInfo | null>('admin:user', () => null)
   const siteDomain = useState<string | null>('admin:siteDomain', () => null)
+  const hasDirectDeploy = useState<boolean>('admin:hasDirectDeploy', () => false)
+  const mcpStatus = useState<McpServerStatus>('admin:mcpStatus', () => ({
+    enabled: true,
+    hasToken: false,
+  }))
   const authConfigStatus = useState<AuthConfigStatus | null>('admin:authConfigStatus', () => null)
   const systemDefaults = useState<SystemDefaultsState>('admin:systemDefaults', () => ({
     defaultRedirectStatus: 302,
@@ -65,6 +76,13 @@ export function useAdminState() {
   const activeDomainItem = computed<EnrichedDomainItem | null>(() => {
     return domains.value.find(d => d.domain === activeDomain.value) ?? null
   })
+
+  function canPublishDomain(item: Pick<EnrichedDomainItem, 'hasDeployHook'> | null | undefined): boolean {
+    if (!item) return false
+    return hasDirectDeploy.value || Boolean(item.hasDeployHook)
+  }
+
+  const canPublishActiveDomain = computed(() => canPublishDomain(activeDomainItem.value))
 
   function selectDomain(domain: string) {
     activeDomain.value = domain
@@ -101,11 +119,17 @@ export function useAdminState() {
       user: AuthUserInfo | null
       siteDomain: string | null
       adminEnabled: boolean
+      hasDirectDeploy?: boolean
+      mcp?: McpServerStatus
       authConfigStatus?: AuthConfigStatus
       defaults?: SystemDefaultsState
     }>('/api/auth/me')
     user.value = me.user
     siteDomain.value = me.siteDomain
+    hasDirectDeploy.value = Boolean(me.hasDirectDeploy)
+    if (me.mcp) {
+      mcpStatus.value = me.mcp
+    }
     authConfigStatus.value = me.authConfigStatus ?? null
     if (me.defaults) {
       systemDefaults.value = me.defaults
@@ -173,25 +197,52 @@ export function useAdminState() {
     try {
       const res = await $fetch<{
         ok: boolean
+        mode: 'direct' | 'hook'
         domain: string
-        hookStatus: number
+        workerName?: string
+        hookStatus?: number
+        deployResult?: {
+          workerName: string
+          totalFiles: number
+          uploadedFiles: number
+        }
+        domainBinding?: {
+          status: 'bound' | 'skipped' | 'warning'
+          hostname: string
+          message: string
+        }
         meta: DomainMeta
         summary: {
           staticRedirects: number
           dynamicRedirects: number
+          trackedPages?: number
           enabledCards: number
+          totalFiles?: number
           warnings: string[]
         }
       }>(`/api/domains/${encodeURIComponent(activeDomain.value)}/publish`, {
         method: 'POST',
       })
 
-      toast.add({
-        title: `已触发 ${res.domain} 构建发布`,
-        description: `静态跳转 ${res.summary.staticRedirects} 条 · 动态 ${res.summary.dynamicRedirects} 条 · 卡片 ${res.summary.enabledCards} 个`,
-        color: 'success',
-        icon: 'i-lucide-rocket',
-      })
+      if (res.mode === 'direct') {
+        const bindInfo = res.domainBinding?.status === 'bound'
+          ? ` · 已绑定 ${res.domainBinding.hostname}`
+          : (res.domainBinding?.status === 'warning' ? ` · ${res.domainBinding.message}` : '')
+        toast.add({
+          title: `${res.domain} 已一键直推上线`,
+          description: `Worker: ${res.workerName} · ${res.summary.staticRedirects} 条短链 · ${res.summary.enabledCards} 张卡片 · ${res.deployResult?.totalFiles ?? 0} 个静态文件${bindInfo}`,
+          color: res.domainBinding?.status === 'warning' ? 'warning' : 'success',
+          icon: 'i-lucide-rocket',
+        })
+      }
+      else {
+        toast.add({
+          title: `已触发 ${res.domain} 构建发布`,
+          description: `静态跳转 ${res.summary.staticRedirects} 条 · 动态 ${res.summary.dynamicRedirects} 条 · 卡片 ${res.summary.enabledCards} 个`,
+          color: 'success',
+          icon: 'i-lucide-rocket',
+        })
+      }
 
       await refreshDomains()
       return res
@@ -214,11 +265,15 @@ export function useAdminState() {
   return {
     user,
     siteDomain,
+    hasDirectDeploy,
+    mcpStatus,
     authConfigStatus,
     systemDefaults,
     domains,
     activeDomain,
     activeDomainItem,
+    canPublishActiveDomain,
+    canPublishDomain,
     bootstrapped,
     loading,
     publishing,

@@ -10,10 +10,28 @@ const { data: snapshot } = await useFetch<BuildSnapshot>('/api/_build/snapshot',
   key: 'build-snapshot',
 })
 
+const homeMode = computed(() => snapshot.value?.domainConfig.homeMode ?? 'landing')
+
 const homeCard = computed(() => {
   const cfg = snapshot.value?.domainConfig
-  if (cfg?.homeMode !== 'card' || !cfg.homeCardSlug) return null
-  return snapshot.value?.cards.find(c => c.enabled && c.slug === cfg.homeCardSlug) ?? null
+  if (cfg?.homeMode !== 'card') return null
+  const enabled = (snapshot.value?.cards ?? []).filter(c => c.enabled)
+  if (cfg.homeCardSlug) {
+    return enabled.find(c => c.slug === cfg.homeCardSlug) ?? enabled[0] ?? null
+  }
+  return enabled[0] ?? null
+})
+
+const landingTitle = computed(() => {
+  return snapshot.value?.domainConfig.customPages?.landingTitle?.trim()
+    || snapshot.value?.domainConfig.displayName
+    || runtimeConfig.public.siteDomain
+    || 'Redirector'
+})
+
+const landingDescription = computed(() => {
+  return snapshot.value?.domainConfig.customPages?.landingDescription?.trim()
+    || '由 Cloudflare Workers 静态边缘网络驱动的短链与聚合页面服务。'
 })
 
 const resolvedAnalytics = computed(() => {
@@ -24,6 +42,7 @@ const resolvedAnalytics = computed(() => {
 })
 
 const homeAnalyticsEnabled = computed(() => {
+  if (homeMode.value === 'blank' && !runtimeConfig.public.enableAdmin) return false
   return !homeCard.value || Boolean(homeCard.value.analytics?.enableWebAnalytics)
 })
 
@@ -32,12 +51,22 @@ const resolvedDomain = computed(() => {
 })
 
 useHead(() => {
+  if (homeMode.value === 'blank' && !runtimeConfig.public.enableAdmin) {
+    return {
+      title: '',
+      meta: [{ name: 'robots', content: 'noindex, nofollow' }],
+    }
+  }
+
   const title = homeCard.value
     ? (homeCard.value.seo?.metaTitle || homeCard.value.title)
-    : (snapshot.value?.domainConfig.displayName || runtimeConfig.public.siteDomain || 'Redirector')
+    : landingTitle.value
 
   return {
     title,
+    meta: homeCard.value
+      ? []
+      : [{ name: 'description', content: landingDescription.value }],
     script: homeAnalyticsEnabled.value
       ? buildAnalyticsHeadScripts(resolvedAnalytics.value, resolvedDomain.value)
       : [],
@@ -46,8 +75,13 @@ useHead(() => {
 </script>
 
 <template>
+  <div
+    v-if="homeMode === 'blank' && !runtimeConfig.public.enableAdmin"
+    class="min-h-dvh"
+  />
+
   <CardRenderer
-    v-if="homeCard"
+    v-else-if="homeCard"
     :card="homeCard"
     :analytics="homeCard.analytics?.enableWebAnalytics ? resolvedAnalytics : undefined"
     :domain="resolvedDomain || undefined"
@@ -62,10 +96,10 @@ useHead(() => {
         <UIcon name="i-lucide-waypoints" class="size-6" />
       </div>
       <h1 class="text-xl font-semibold tracking-tight text-highlighted">
-        {{ snapshot?.domainConfig.displayName || runtimeConfig.public.siteDomain }}
+        {{ landingTitle }}
       </h1>
       <p class="mt-2 text-sm text-muted">
-        由 Cloudflare Workers 静态边缘网络驱动的短链与聚合页面服务。
+        {{ landingDescription }}
       </p>
 
       <div

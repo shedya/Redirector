@@ -29,6 +29,9 @@ export interface WorkerBindingsEnv {
   AUTH_BYPASS_DEV?: string
   AUTH_BYPASS_DEV_EMAIL?: string
   DEPLOY_HOOKS_JSON?: string
+  CF_DEPLOY_API_TOKEN?: string
+  CF_ACCOUNT_ID?: string
+  MCP_API_TOKEN?: string
 }
 
 export function getWorkerEnv(event: H3Event): WorkerBindingsEnv {
@@ -44,6 +47,9 @@ export function getWorkerEnv(event: H3Event): WorkerBindingsEnv {
     AUTH_BYPASS_DEV: cfEnv?.AUTH_BYPASS_DEV ?? procEnv?.AUTH_BYPASS_DEV,
     AUTH_BYPASS_DEV_EMAIL: cfEnv?.AUTH_BYPASS_DEV_EMAIL ?? procEnv?.AUTH_BYPASS_DEV_EMAIL,
     DEPLOY_HOOKS_JSON: cfEnv?.DEPLOY_HOOKS_JSON ?? procEnv?.DEPLOY_HOOKS_JSON,
+    CF_DEPLOY_API_TOKEN: cfEnv?.CF_DEPLOY_API_TOKEN ?? procEnv?.CF_DEPLOY_API_TOKEN ?? procEnv?.CLOUDFLARE_API_TOKEN,
+    CF_ACCOUNT_ID: cfEnv?.CF_ACCOUNT_ID ?? procEnv?.CF_ACCOUNT_ID ?? procEnv?.CLOUDFLARE_ACCOUNT_ID,
+    MCP_API_TOKEN: cfEnv?.MCP_API_TOKEN ?? procEnv?.MCP_API_TOKEN,
   }
 }
 

@@ -1,5 +1,7 @@
 import { defineEventHandler } from 'h3'
+import { toPublicSystemSettings } from '../../../shared/schemas/settings'
 import { getStore } from '../../utils/api-helpers'
+import { getWorkerEnv } from '../../utils/cf-env'
 import {
   resolveEffectiveAccessConfig,
   type AccessIdentity,
@@ -7,6 +9,7 @@ import {
 
 export default defineEventHandler(async (event) => {
   const store = getStore(event)
+  const env = getWorkerEnv(event)
   const auth = event.context.auth as AccessIdentity | undefined
   const [settings, effective] = await Promise.all([
     store.getSystemSettings(),
@@ -14,7 +17,10 @@ export default defineEventHandler(async (event) => {
   ])
 
   return {
-    settings,
+    settings: toPublicSystemSettings(settings, {
+      hasEnvDeployToken: Boolean(env.CF_DEPLOY_API_TOKEN?.trim()),
+      hasEnvMcpToken: Boolean(env.MCP_API_TOKEN?.trim()),
+    }),
     effectiveAuth: {
       configured: effective.source !== 'unconfigured',
       source: effective.source,

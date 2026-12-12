@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import * as z from 'zod'
 import {
   autoFixAndValidateCardJsonSpec,
   buildCardAiPrompt,
   CARD_CATALOG_REFERENCE,
   CARD_JSON_PRESETS,
   cardToJsonRenderSpec,
-  getCardCatalogPrompt,
   parseAiCardSpecOutput,
   validateCardJsonSpec,
   type CardAiPromptMode,
@@ -14,12 +12,7 @@ import {
   type CardSpecValidationIssue,
 } from '~~/shared/json-render/card-catalog'
 import {
-  cardButtonStyleSchema,
   cardInputSchema,
-  cardLayoutSchema,
-  cardRenderModeSchema,
-  cardThemePresetSchema,
-  socialPlatformSchema,
   type CardConfig,
   type CardLinkItem,
   type CardRenderMode,
@@ -42,6 +35,7 @@ const toast = useToast()
 const {
   activeDomain,
   activeDomainItem,
+  canPublishActiveDomain,
   publishing,
   refreshDomains,
   publishActiveDomain,
@@ -420,10 +414,6 @@ watch(activeDomain, () => {
   loadCards()
 }, { immediate: true })
 
-/**
- * Select a bio-link card in the editor to view and preview it. Use when the user wants to inspect or work on a specific card.
- * @tool readonly
- */
 function selectCard(card: CardConfig) {
   selectedOriginalSlug.value = card.slug
   draft.value = JSON.parse(JSON.stringify(card)) as CardConfig
@@ -490,10 +480,6 @@ function setThemePreset(preset: CardThemePreset) {
   draft.value.theme.preset = preset
 }
 
-/**
- * Save the current bio-link card draft for the active domain. Use when the user wants to persist their card edits.
- * @tool consequential
- */
 async function saveCard() {
   if (!activeDomain.value) return
   if (draft.value.renderMode === 'json-render' && jsonSpecError.value) {
@@ -550,10 +536,6 @@ async function saveCard() {
   }
 }
 
-/**
- * Delete the currently selected bio-link card. Use when the user asks to remove the active card page.
- * @tool confirm
- */
 async function deleteCurrentCard() {
   if (!activeDomain.value || !selectedOriginalSlug.value || !import.meta.client) return
   const slug = selectedOriginalSlug.value
@@ -580,268 +562,6 @@ async function deleteCurrentCard() {
     deleting.value = false
   }
 }
-
-const listCardsTool = defineAgentTool({
-  name: 'list_cards',
-  description: 'List bio-link aggregator cards for the active domain, or return details of one card by slug including its json-render layout spec. Use when the user asks what cards exist or wants to inspect a card.',
-  input: z.object({
-    slug: z.string().optional().describe('Optional card slug to inspect in detail, such as links.'),
-  }),
-  annotations: { readOnlyHint: true },
-  execute({ slug }) {
-    if (slug?.trim()) {
-      const normalized = slug.trim().toLowerCase()
-      const found = cards.value.find(c => c.slug === normalized)
-      if (!found) {
-        throw new Error(`Card "/${normalized}" not found. Available: ${cards.value.map(c => c.slug).join(', ') || 'none'}.`)
-      }
-      return {
-        domain: activeDomain.value,
-        slug: found.slug,
-        enabled: found.enabled,
-        renderMode: found.renderMode ?? 'standard',
-        title: found.title,
-        subtitle: found.subtitle || undefined,
-        bio: found.bio || undefined,
-        badge: found.badge || undefined,
-        theme: found.theme,
-        socials: found.socials.slice(0, 12),
-        links: found.links.slice(0, 15).map(l => ({
-          id: l.id,
-          title: l.title,
-          url: l.url,
-          enabled: l.enabled,
-          highlight: l.highlight || undefined,
-          badge: l.badge || undefined,
-        })),
-        totalLinks: found.links.length,
-        jsonSpec: found.jsonSpec,
-      }
-    }
-
-    return {
-      domain: activeDomain.value,
-      selectedSlug: selectedOriginalSlug.value,
-      total: cards.value.length,
-      cards: cards.value.slice(0, 20).map(c => ({
-        slug: c.slug,
-        title: c.title,
-        enabled: c.enabled,
-        renderMode: c.renderMode ?? 'standard',
-        theme: c.theme.preset,
-        linkCount: c.links.length,
-        socialCount: c.socials.length,
-        jsonElements: c.jsonSpec ? Object.keys(c.jsonSpec.elements).length : 0,
-      })),
-    }
-  },
-})
-
-const getCardRenderCatalogTool = defineAgentTool({
-  name: 'get_card_render_catalog',
-  description: 'Inspect the allowed json-render card components, actions, preset templates, and authoring prompt rules. Use when designing or generating a freeform Bento bio-link card layout before calling upsert_card.',
-  input: z.object({
-    presetId: z.string().optional().describe('Optional preset template id to return its full starter jsonSpec (bento-creator, product-launch, or developer-hub).'),
-    includePrompt: z.boolean().optional().describe('Set true to include the full catalog system prompt instructions.'),
-  }),
-  annotations: { readOnlyHint: true },
-  execute({ presetId, includePrompt }) {
-    const selectedPreset = presetId
-      ? CARD_JSON_PRESETS.find(p => p.id === presetId.trim())
-      : undefined
-
-    return {
-      components: CARD_CATALOG_REFERENCE.components,
-      actions: CARD_CATALOG_REFERENCE.actions,
-      presets: CARD_JSON_PRESETS.map(p => ({
-        id: p.id,
-        name: p.name,
-        description: p.description,
-      })),
-      ...(selectedPreset
-        ? {
-            presetSpec: selectedPreset.build({
-              domain: activeDomain.value || undefined,
-            }),
-          }
-        : {}),
-      ...(includePrompt ? { prompt: getCardCatalogPrompt() } : {}),
-    }
-  },
-})
-
-const upsertCardTool = defineAgentTool({
-  name: 'upsert_card',
-  description: 'Create or update a bio-link aggregator card in standard or json-render freeform layout mode and save it for the active domain. Use when the user wants to create, redesign, or edit a link-in-bio page.',
-  input: z.object({
-    slug: z.string().optional().describe('Custom URL slug like links or bio. Omit or pass "random" to auto-generate a unique slug.'),
-    renderMode: cardRenderModeSchema.optional().describe('Render mode: standard or json-render. Defaults to json-render when jsonSpec or presetId is supplied.'),
-    title: z.string().min(1).max(80).optional().describe('Display title shown on the card and page metadata. Required when creating a new card.'),
-    subtitle: z.string().max(120).optional().describe('Optional subtitle or handle like @brand.'),
-    bio: z.string().max(400).optional().describe('Optional short profile bio text.'),
-    badge: z.string().max(32).optional().describe('Optional badge label like Official.'),
-    enabled: z.boolean().optional().describe('Whether to prerender this card page live. Defaults to true.'),
-    themePreset: cardThemePresetSchema.optional().describe('Visual theme preset: minimal, glass, midnight, sunset, forest, or ocean.'),
-    buttonStyle: cardButtonStyleSchema.optional().describe('Button shape: rounded, pill, or sharp.'),
-    layout: cardLayoutSchema.optional().describe('Spacing layout: centered or compact.'),
-    accentColor: z.string().optional().describe('Optional hex accent color like #6366f1, or empty string to reset.'),
-    footerText: z.string().max(120).optional().describe('Optional footer text at the bottom of the card.'),
-    presetId: z.string().optional().describe('Optional starter json-render preset id: bento-creator, product-launch, or developer-hub.'),
-    jsonSpec: z.union([z.string(), z.record(z.string(), z.unknown())]).optional().describe('Full json-render Spec object (or JSON string) with root and elements matching get_card_render_catalog.'),
-    links: z.array(z.object({
-      title: z.string().min(1).max(80).describe('Link button title.'),
-      url: z.string().min(1).describe('Destination https URL, mailto:, or internal shortlink like /gh.'),
-      subtitle: z.string().max(140).optional().describe('Optional secondary text under the link title.'),
-      badge: z.string().max(24).optional().describe('Optional short badge like NEW or HOT.'),
-      highlight: z.boolean().optional().describe('Highlight as primary featured link.'),
-      enabled: z.boolean().optional().describe('Whether this link button is visible. Defaults to true.'),
-    })).max(50).optional().describe('Replaces the card links list when provided.'),
-    socials: z.array(z.object({
-      platform: socialPlatformSchema.describe('Social icon platform name.'),
-      url: z.string().min(1).describe('Profile https URL or mailto: link.'),
-      label: z.string().max(40).optional().describe('Optional hover label.'),
-    })).max(12).optional().describe('Replaces the social icon bar when provided.'),
-  }),
-  annotations: { consequentialHint: true },
-  async execute(input, { signal }) {
-    if (!activeDomain.value) {
-      throw new Error('No active domain selected.')
-    }
-
-    const rawSlug = input.slug?.trim().toLowerCase()
-    const normalizedSlug = (!rawSlug || rawSlug === 'random')
-      ? generateRandomSlug({ length: 6, existing: cards.value.map(c => c.slug) })
-      : rawSlug
-    const existing = cards.value.find(c => c.slug === normalizedSlug)
-    const base = existing
-      ? (JSON.parse(JSON.stringify(existing)) as CardConfig)
-      : createEmptyCard()
-
-    let resolvedJsonSpec: CardJsonSpec | undefined = base.jsonSpec
-    if (input.jsonSpec !== undefined) {
-      let rawSpec: unknown = input.jsonSpec
-      if (typeof rawSpec === 'string') {
-        try {
-          rawSpec = JSON.parse(rawSpec)
-        }
-        catch (err) {
-          throw new Error(`Invalid jsonSpec JSON string: ${err instanceof Error ? err.message : 'parse error'}`)
-        }
-      }
-      const checked = autoFixAndValidateCardJsonSpec(rawSpec)
-      if (!checked.valid || !checked.spec) {
-        throw new Error(`Invalid jsonSpec: ${checked.issues.map(i => (i.path ? `${i.path}: ${i.message}` : i.message)).join('; ')}`)
-      }
-      resolvedJsonSpec = checked.spec
-    }
-    else if (input.presetId) {
-      const preset = CARD_JSON_PRESETS.find(p => p.id === input.presetId?.trim())
-      if (!preset) {
-        throw new Error(`Unknown presetId "${input.presetId}". Available: ${CARD_JSON_PRESETS.map(p => p.id).join(', ')}.`)
-      }
-      resolvedJsonSpec = preset.build({
-        title: input.title ?? base.title,
-        subtitle: input.subtitle ?? base.subtitle,
-        domain: activeDomain.value || undefined,
-      })
-    }
-
-    const resolvedRenderMode: CardRenderMode = input.renderMode
-      ?? (input.jsonSpec !== undefined || input.presetId ? 'json-render' : (base.renderMode ?? 'standard'))
-
-    const candidate = {
-      ...base,
-      slug: normalizedSlug,
-      renderMode: resolvedRenderMode,
-      title: input.title ?? base.title,
-      subtitle: input.subtitle ?? base.subtitle,
-      bio: input.bio ?? base.bio,
-      badge: input.badge ?? base.badge,
-      enabled: input.enabled ?? base.enabled,
-      footerText: input.footerText ?? base.footerText,
-      theme: {
-        ...base.theme,
-        preset: input.themePreset ?? base.theme.preset,
-        buttonStyle: input.buttonStyle ?? base.theme.buttonStyle,
-        layout: input.layout ?? base.theme.layout,
-        accentColor: input.accentColor !== undefined ? input.accentColor : base.theme.accentColor,
-      },
-      links: input.links
-        ? input.links.map((l, idx) => ({
-            id: `lnk_${Date.now().toString(36)}_${idx}`,
-            title: l.title,
-            subtitle: l.subtitle ?? '',
-            url: l.url,
-            icon: 'i-lucide-arrow-up-right',
-            badge: l.badge ?? '',
-            highlight: l.highlight ?? false,
-            enabled: l.enabled ?? true,
-          }))
-        : base.links,
-      socials: input.socials
-        ? input.socials.map(s => ({
-            platform: s.platform,
-            url: s.url,
-            label: s.label ?? '',
-          }))
-        : base.socials,
-      jsonSpec: resolvedJsonSpec,
-    }
-
-    if (candidate.renderMode === 'json-render' && !candidate.jsonSpec) {
-      candidate.jsonSpec = cardToJsonRenderSpec(candidate)
-    }
-
-    const parsed = cardInputSchema.safeParse(candidate)
-    if (!parsed.success) {
-      throw new Error(parsed.error.issues.map(i => i.message).join('; '))
-    }
-
-    saving.value = true
-    try {
-      const res = await $fetch<{ card: CardConfig }>(
-        `/api/domains/${encodeURIComponent(activeDomain.value)}/cards/${encodeURIComponent(parsed.data.slug)}`,
-        {
-          method: 'PUT',
-          signal,
-          body: {
-            ...parsed.data,
-            originalSlug: existing?.slug,
-          },
-        },
-      )
-
-      await refreshDomains()
-      await loadCards(res.card.slug)
-      toast.add({
-        title: `卡片 "/${res.card.slug}" 已保存`,
-        color: 'success',
-        icon: 'i-lucide-check-circle',
-      })
-
-      return {
-        action: existing ? 'updated' : 'created',
-        domain: activeDomain.value,
-        slug: res.card.slug,
-        renderMode: res.card.renderMode,
-        title: res.card.title,
-        enabled: res.card.enabled,
-        theme: res.card.theme.preset,
-        linkCount: res.card.links.length,
-        socialCount: res.card.socials.length,
-        jsonElements: res.card.jsonSpec ? Object.keys(res.card.jsonSpec.elements).length : 0,
-      }
-    }
-    finally {
-      saving.value = false
-    }
-  },
-})
-
-const hasActiveDomain = computed(() => Boolean(activeDomain.value))
-useAgentTool(listCardsTool, { enabled: hasActiveDomain })
-useAgentTool(getCardRenderCatalogTool, { enabled: hasActiveDomain })
-useAgentTool(upsertCardTool, { enabled: hasActiveDomain })
 </script>
 
 <template>
@@ -908,7 +628,7 @@ useAgentTool(upsertCardTool, { enabled: hasActiveDomain })
               variant="outline"
               size="sm"
               :loading="publishing"
-              :disabled="!activeDomainItem.hasDeployHook"
+              :disabled="!canPublishActiveDomain"
               @click="publishActiveDomain"
             />
           </div>
@@ -1110,7 +830,7 @@ useAgentTool(upsertCardTool, { enabled: hasActiveDomain })
                       />
                     </div>
                     <p class="text-xs text-muted">
-                      由 @json-render/vue 与受控 Zod Catalog 驱动，自动继承当前主题配色与点击埋点；也支持通过 WebMCP 让 AI 代理直接生成。
+                      由 @json-render/vue 与受控 Zod Catalog 驱动，自动继承当前主题配色与点击埋点；也支持通过远程 MCP（/api/mcp）让 AI 代理直接生成。
                     </p>
                   </div>
                   <div class="flex items-center gap-1.5">

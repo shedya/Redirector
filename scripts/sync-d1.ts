@@ -5,10 +5,13 @@ import { CARD_JSON_PRESETS } from '../shared/json-render/card-catalog'
 import { cardConfigSchema, type CardConfig } from '../shared/schemas/card'
 import { normalizeDomain } from '../shared/schemas/common'
 import {
+  createDefaultDomainCustomPages,
   domainConfigRecordSchema,
+  domainCustomPagesSchema,
   toPublicDomainConfig,
   type BuildSnapshot,
   type DomainAnalytics,
+  type DomainCustomPages,
   type PublicDomainConfig,
 } from '../shared/schemas/domain'
 import { redirectRuleSchema, type RedirectRule } from '../shared/schemas/route'
@@ -37,6 +40,20 @@ function parseAnalyticsJson(raw: unknown): Partial<DomainAnalytics> | null {
     }
   }
   return typeof raw === 'object' ? (raw as Partial<DomainAnalytics>) : null
+}
+
+function parseCustomPagesJson(raw: unknown): DomainCustomPages {
+  if (!raw) return createDefaultDomainCustomPages()
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw)
+      return domainCustomPagesSchema.parse(parsed && typeof parsed === 'object' ? parsed : {})
+    }
+    catch {
+      return createDefaultDomainCustomPages()
+    }
+  }
+  return domainCustomPagesSchema.parse(typeof raw === 'object' ? raw : {})
 }
 
 function resolveAnalyticsWithEnvFallbacks(
@@ -94,6 +111,7 @@ function createDefaultDomainConfig(domain: string, fallbackAnalyticsToken = ''):
     workerName: process.env.WORKER_NAME?.trim() || '',
     webAnalyticsToken: analytics.cloudflare.token,
     analytics,
+    customPages: createDefaultDomainCustomPages(),
     defaultRedirectStatus: 302,
     homeMode: 'landing',
     cacheMaxAgeSeconds: 60,
@@ -535,6 +553,7 @@ async function fetchSnapshotFromD1(domain: string): Promise<{
       deployHookUrl: firstDomain.deploy_hook_url ?? '',
       webAnalyticsToken: resolvedAnalytics.cloudflare.token,
       analytics: resolvedAnalytics,
+      customPages: parseCustomPagesJson(firstDomain.custom_pages_json),
       defaultRedirectStatus: Number(firstDomain.default_redirect_status),
       homeMode: firstDomain.home_mode,
       homeRedirectUrl: firstDomain.home_redirect_url ?? undefined,

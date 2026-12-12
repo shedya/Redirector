@@ -24,6 +24,8 @@ const {
   activeDomain,
   activeDomainItem,
   siteDomain,
+  hasDirectDeploy,
+  canPublishActiveDomain,
   publishing,
   refreshDomains,
   publishActiveDomain,
@@ -46,10 +48,6 @@ const seeding = ref(false)
 const artifacts = ref<ArtifactsResponse | null>(null)
 const activeArtifactTab = ref('redirects')
 
-/**
- * Refresh the generated redirect rules and cache headers preview for the active domain. Use when the user wants the latest build preview.
- * @tool readonly
- */
 async function loadArtifacts() {
   if (!activeDomain.value) {
     artifacts.value = null
@@ -77,10 +75,6 @@ watch(activeDomain, () => {
   loadArtifacts()
 }, { immediate: true })
 
-/**
- * Trigger a Cloudflare build and deploy for the active domain. Use when the user wants to publish saved changes live.
- * @tool confirm
- */
 async function handlePublish() {
   const res = await publishActiveDomain()
   if (res) {
@@ -88,10 +82,6 @@ async function handlePublish() {
   }
 }
 
-/**
- * Populate sample shortlinks and a demo bio-link card for the active domain. Use when the user wants to initialize demo data on an empty domain.
- * @tool consequential
- */
 async function handleQuickSeed() {
   const targetDomain = activeDomain.value || siteDomain.value || 'demo.example.com'
   seeding.value = true
@@ -204,12 +194,12 @@ const artifactTabs = [
             <UButton
               v-if="activeDomainItem"
               icon="i-lucide-rocket"
-              :label="activeDomainItem.hasUnpublishedChanges ? '发布变更上线' : '重新触发构建'"
+              :label="activeDomainItem.hasUnpublishedChanges ? (hasDirectDeploy ? '一键部署上线' : '发布变更上线') : (hasDirectDeploy ? '重新一键部署' : '重新触发构建')"
               :color="activeDomainItem.hasUnpublishedChanges ? 'primary' : 'neutral'"
               :variant="activeDomainItem.hasUnpublishedChanges ? 'solid' : 'outline'"
               size="sm"
               :loading="publishing"
-              :disabled="!activeDomainItem.hasDeployHook"
+              :disabled="!canPublishActiveDomain"
               @click="handlePublish"
             />
           </div>
@@ -231,7 +221,7 @@ const artifactTabs = [
             欢迎使用 Redirector 多域名边缘控制台
           </h2>
           <p class="mx-auto mt-2 max-w-md text-sm text-muted">
-            当前 D1 数据库中还没有登记域名。您可以先添加一个生产域名并配置 Deploy Hook，或一键初始化示例数据体验完整流程。
+            当前 D1 数据库中还没有登记域名。您可以先添加一个生产域名并在「系统设置」配置一键部署 API Token，或一键初始化示例数据体验完整流程。
           </p>
           <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
             <UButton
@@ -272,10 +262,16 @@ const artifactTabs = [
                   label="线上与 D1 已同步"
                 />
                 <UBadge
-                  v-if="!activeDomainItem.hasDeployHook"
+                  v-if="hasDirectDeploy"
+                  color="primary"
+                  variant="subtle"
+                  label="一键直推就绪"
+                />
+                <UBadge
+                  v-else-if="!canPublishActiveDomain"
                   color="error"
                   variant="soft"
-                  label="未配置 Deploy Hook"
+                  label="未配置一键部署 Token / Hook"
                 />
               </div>
               <p class="text-xs text-muted">
@@ -283,7 +279,7 @@ const artifactTabs = [
                 <span v-if="activeDomainItem.meta.lastModifiedBy">
                   ({{ activeDomainItem.meta.lastModifiedBy }})
                 </span>
-                · 最近触发构建：{{ formatTime(activeDomainItem.meta.lastPublishedAt) }}
+                · 最近部署：{{ formatTime(activeDomainItem.meta.lastPublishedAt) }}
               </p>
               <p
                 v-if="activeDomainItem.meta.lastPublishMessage"
@@ -296,10 +292,10 @@ const artifactTabs = [
 
             <div class="flex shrink-0 flex-wrap items-center gap-2">
               <UButton
-                v-if="!activeDomainItem.hasDeployHook"
-                to="/admin/domains"
-                label="配置 Deploy Hook"
-                icon="i-lucide-link"
+                v-if="!canPublishActiveDomain"
+                to="/admin/settings"
+                label="配置一键部署 Token"
+                icon="i-lucide-rocket"
                 color="warning"
                 variant="soft"
                 size="sm"

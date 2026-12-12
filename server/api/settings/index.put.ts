@@ -1,5 +1,8 @@
 import { createError, defineEventHandler, readBody } from 'h3'
-import { systemSettingsInputSchema } from '../../../shared/schemas/settings'
+import {
+  systemSettingsInputSchema,
+  toPublicSystemSettings,
+} from '../../../shared/schemas/settings'
 import { getAuthActor, getStore } from '../../utils/api-helpers'
 import { getWorkerEnv } from '../../utils/cf-env'
 import {
@@ -31,7 +34,10 @@ export default defineEventHandler(async (event) => {
 
   return {
     ok: true,
-    settings: saved,
+    settings: toPublicSystemSettings(saved, {
+      hasEnvDeployToken: Boolean(env.CF_DEPLOY_API_TOKEN?.trim()),
+      hasEnvMcpToken: Boolean(env.MCP_API_TOKEN?.trim()),
+    }),
     effectiveAuth: {
       configured: effective.source !== 'unconfigured',
       source: effective.source,

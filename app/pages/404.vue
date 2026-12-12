@@ -1,8 +1,28 @@
 <script setup lang="ts">
-useHead({
-  title: '404 · 页面不存在',
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
+import type { BuildSnapshot } from '~~/shared/schemas/domain'
+
+const { data: snapshot } = await useFetch<BuildSnapshot>('/api/_build/snapshot', {
+  key: 'build-snapshot-404',
 })
+
+const notFoundTitle = computed(() => {
+  return snapshot.value?.domainConfig.customPages?.notFoundTitle?.trim() || '链接不存在或已失效'
+})
+
+const notFoundDescription = computed(() => {
+  return snapshot.value?.domainConfig.customPages?.notFoundDescription?.trim()
+    || '请检查访问的短链拼写是否正确，或返回首页查看可用入口。'
+})
+
+const showHomeLink = computed(() => {
+  if (snapshot.value?.domainConfig.homeMode === '404') return false
+  return snapshot.value?.domainConfig.customPages?.notFoundShowHomeLink !== false
+})
+
+useHead(() => ({
+  title: `404 · ${notFoundTitle.value}`,
+  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
+}))
 </script>
 
 <template>
@@ -12,12 +32,12 @@ useHead({
         404
       </p>
       <h1 class="mt-2 text-xl font-semibold text-highlighted">
-        链接不存在或已失效
+        {{ notFoundTitle }}
       </h1>
       <p class="mt-2 text-sm text-muted">
-        请检查访问的短链拼写是否正确，或返回首页查看可用入口。
+        {{ notFoundDescription }}
       </p>
-      <div class="mt-6">
+      <div v-if="showHomeLink" class="mt-6">
         <UButton
           to="/"
           label="返回首页"

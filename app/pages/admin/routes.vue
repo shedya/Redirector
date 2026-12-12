@@ -24,6 +24,7 @@ const toast = useToast()
 const {
   activeDomain,
   activeDomainItem,
+  canPublishActiveDomain,
   publishing,
   refreshDomains,
   publishActiveDomain,
@@ -229,10 +230,6 @@ function openCreateModal() {
   editModalOpen.value = true
 }
 
-/**
- * Open the editor dialog for a specific shortlink rule. Use when the user wants to inspect or edit an existing redirect in the form.
- * @tool readonly
- */
 function openEditModal(rule: RedirectRule) {
   editingId.value = rule.id
   Object.assign(ruleForm, {
@@ -308,10 +305,6 @@ function updateRuleStatus(rule: RedirectRule, nextStatus: RedirectStatus) {
   dirty.value = true
 }
 
-/**
- * Remove a shortlink redirect rule from the draft list. Use when the user asks to delete a specific shortlink.
- * @tool confirm
- */
 function removeRule(id: string) {
   routes.value = routes.value.filter(r => r.id !== id)
   dirty.value = true
@@ -437,10 +430,6 @@ async function persistRoutesToD1(signal?: AbortSignal) {
   }
 }
 
-/**
- * Save all pending shortlink draft changes for the active domain to storage. Use when the user wants to persist edited redirects.
- * @tool consequential
- */
 async function saveAllToD1() {
   try {
     await persistRoutesToD1()
@@ -456,197 +445,6 @@ async function copyShortUrl(source: string) {
   await navigator.clipboard.writeText(full)
   toast.add({ title: '已复制短链', description: full, color: 'success', duration: 2000 })
 }
-
-const listRoutesTool = defineAgentTool({
-  name: 'list_routes',
-  description: 'List and search shortlink redirect rules for the active domain with static and dynamic quota counts. Use when the user asks what shortlinks exist or searches for a redirect.',
-  input: z.object({
-    query: z.string().optional().describe('Keyword to match source path, target URL, note, or tag.'),
-    status: z.enum(['all', 'enabled', 'disabled', 'tracked', 'dynamic', '301', '302', '307', '308']).optional().describe('Filter by state or code: all, enabled, disabled, tracked, dynamic, 301, 302, 307, or 308.'),
-    page: z.number().int().min(1).optional().describe('Page number (12 items per page). Defaults to 1.'),
-  }),
-  annotations: { readOnlyHint: true },
-  execute({ query, status = 'all', page = 1 }) {
-    const q = (query || '').trim().toLowerCase()
-    const matched = routes.value.filter((rule) => {
-      if (status === 'enabled' && !rule.enabled) return false
-      if (status === 'disabled' && rule.enabled) return false
-      if (status === 'dynamic' && !isDynamicRedirectSource(rule.source)) return false
-      if (status === 'tracked' && !rule.trackClicks) return false
-      if ((status === '301' || status === '302' || status === '307' || status === '308') && String(rule.status) !== status) {
-        return false
-      }
-      if (!q) return true
-      return (
-        rule.source.toLowerCase().includes(q)
-        || rule.target.toLowerCase().includes(q)
-        || (rule.note || '').toLowerCase().includes(q)
-        || rule.tags.some(t => t.toLowerCase().includes(q))
-      )
-    })
-
-    const pageSize = 12
-    const totalPages = Math.max(1, Math.ceil(matched.length / pageSize))
-    const safePage = Math.min(Math.max(1, page), totalPages)
-    const slice = matched.slice((safePage - 1) * pageSize, safePage * pageSize)
-
-    return {
-      domain: activeDomain.value,
-      dirty: dirty.value,
-      quota: {
-        static: `${enabledStaticCount.value}/${CF_MAX_STATIC_REDIRECTS}`,
-        dynamic: `${enabledDynamicCount.value}/${CF_MAX_DYNAMIC_REDIRECTS}`,
-      },
-      page: safePage,
-      totalPages,
-      totalMatched: matched.length,
-      routes: slice.map(r => ({
-        id: r.id,
-        source: r.source,
-        target: r.target,
-        status: r.status,
-        enabled: r.enabled,
-        trackClicks: r.trackClicks || undefined,
-        note: r.note || undefined,
-        expired: isExpired(r) || undefined,
-      })),
-    }
-  },
-})
-
-const filterRoutesTool = defineAgentTool({
-  name: 'filter_routes',
-  description: 'Update the visible search query and status filter on the shortlinks screen. Use when the user wants to filter the displayed redirect table.',
-  input: z.object({
-    query: z.string().optional().describe('Search text for the filter box. Pass empty string to clear.'),
-    status: z.enum(['all', 'enabled', 'disabled', 'tracked', 'dynamic', '301', '302', '307', '308']).optional().describe('Filter value: all, enabled, disabled, tracked, dynamic, 301, 302, 307, or 308.'),
-  }),
-  annotations: { readOnlyHint: true },
-  execute({ query, status }) {
-    if (query !== undefined) searchQuery.value = query
-    if (status !== undefined) filterStatus.value = status
-    return {
-      query: searchQuery.value,
-      status: filterStatus.value,
-      visibleCount: filteredRoutes.value.length,
-    }
-  },
-})
-
-const upsertRouteTool = defineAgentTool({
-  name: 'upsert_route',
-  description: 'Create or update a shortlink redirect rule with custom or random short paths, custom 301/302/307/308 status, and optional browser tracking. Use when the user asks to add or update a shortlink.',
-  input: z.object({
-    source: z.string().optional().describe('Custom shortlink path like /gh or /go/*. Omit or pass "random" to auto-generate a unique path.'),
-    prefix: z.string().optional().describe('Optional folder prefix like /go when generating a random path.'),
-    target: z.string().min(1).describe('Destination https URL or internal path like /links.'),
-    status: z.number().int().optional().describe('Custom redirect status code: 301, 302 (default), 307, 308, or 303.'),
-    enabled: z.boolean().optional().describe('Whether this redirect is active. Defaults to true.'),
-    trackClicks: z.boolean().optional().describe('Enable browser analytics page at the shortlink path while keeping curl on native redirects. Defaults to false.'),
-    note: z.string().max(240).optional().describe('Optional note shown in the dashboard.'),
-    tags: z.array(z.string().max(32)).max(10).optional().describe('Optional tags for categorizing this shortlink.'),
-    expiresAt: z.string().nullable().optional().describe('Optional ISO-8601 expiry time, or null to clear.'),
-    save: z.boolean().optional().describe('Persist immediately when true (default), or keep in local draft when false.'),
-  }),
-  annotations: { consequentialHint: true },
-  async execute(input, { signal }) {
-    const rawSource = input.source?.trim()
-    const resolvedSource = (!rawSource || rawSource.toLowerCase() === 'random')
-      ? generateRandomRouteSource({
-          length: 6,
-          prefix: input.prefix,
-          existingSources: routes.value.map(r => r.source),
-        })
-      : rawSource
-
-    const parsed = redirectRuleInputSchema.safeParse({
-      source: resolvedSource,
-      target: input.target,
-      status: input.status ?? activeDomainItem.value?.defaultRedirectStatus ?? 302,
-      enabled: input.enabled ?? true,
-      trackClicks: input.trackClicks ?? false,
-      note: input.note ?? '',
-      tags: input.tags ?? [],
-      expiresAt: input.expiresAt ?? null,
-    })
-
-    if (!parsed.success) {
-      throw new Error(parsed.error.issues.map(i => i.message).join('; '))
-    }
-
-    const now = new Date().toISOString()
-    const normalizedSource = normalizeRouteSource(parsed.data.source)
-    const previousRoutes = [...routes.value]
-    const previousDirty = dirty.value
-
-    const existingIdx = routes.value.findIndex(
-      r => normalizeRouteSource(r.source).toLowerCase() === normalizedSource.toLowerCase(),
-    )
-
-    let action: 'created' | 'updated'
-    if (existingIdx >= 0) {
-      action = 'updated'
-      const prev = routes.value[existingIdx]!
-      routes.value[existingIdx] = {
-        ...prev,
-        ...parsed.data,
-        id: prev.id,
-        source: normalizedSource,
-        updatedAt: now,
-      }
-    }
-    else {
-      action = 'created'
-      const id = typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID().slice(0, 12)
-        : `r_${Date.now().toString(36)}`
-      routes.value.unshift({
-        ...parsed.data,
-        id,
-        source: normalizedSource,
-        createdAt: now,
-        updatedAt: now,
-      })
-    }
-
-    dirty.value = true
-
-    if (input.save === false) {
-      return {
-        action,
-        saved: false,
-        source: normalizedSource,
-        target: parsed.data.target,
-        status: parsed.data.status,
-        trackClicks: parsed.data.trackClicks,
-      }
-    }
-
-    try {
-      const saved = await persistRoutesToD1(signal)
-      return {
-        action,
-        saved: true,
-        domain: activeDomain.value,
-        source: normalizedSource,
-        target: parsed.data.target,
-        status: parsed.data.status,
-        trackClicks: parsed.data.trackClicks,
-        warnings: saved?.warnings.slice(0, 3) ?? [],
-      }
-    }
-    catch (err) {
-      routes.value = previousRoutes
-      dirty.value = previousDirty
-      throw err
-    }
-  },
-})
-
-const hasActiveDomain = computed(() => Boolean(activeDomain.value))
-useAgentTool(listRoutesTool, { enabled: hasActiveDomain })
-useAgentTool(filterRoutesTool, { enabled: hasActiveDomain })
-useAgentTool(upsertRouteTool, { enabled: hasActiveDomain })
 </script>
 
 <template>
@@ -694,7 +492,7 @@ useAgentTool(upsertRouteTool, { enabled: hasActiveDomain })
               color="primary"
               size="sm"
               :loading="publishing"
-              :disabled="!activeDomainItem.hasDeployHook"
+              :disabled="!canPublishActiveDomain"
               @click="publishActiveDomain"
             />
           </div>

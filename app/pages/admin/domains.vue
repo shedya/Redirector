@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from '@nuxt/ui'
 import * as z from 'zod'
-import { domainConfigInputSchema, type DomainAnalytics } from '~~/shared/schemas/domain'
+import {
+  createDefaultDomainCustomPages,
+  defaultWorkerNameForDomain,
+  domainConfigInputSchema,
+  type DomainAnalytics,
+  type DomainCustomPages,
+  type HomeMode,
+} from '~~/shared/schemas/domain'
 import {
   createDefaultDomainAnalytics,
   listEnabledAnalyticsProviders,
@@ -11,12 +18,14 @@ import {
 import { extractErrorMessage, type EnrichedDomainItem } from '~/composables/useAdminState'
 
 definePageMeta({ layout: 'admin' })
-useHead({ title: '域名与 Deploy Hook · Redirector' })
+useHead({ title: '域名与部署 · Redirector' })
 
 const toast = useToast()
 const {
   domains,
   activeDomain,
+  hasDirectDeploy,
+  canPublishDomain,
   systemDefaults,
   publishing,
   refreshDomains,
@@ -41,8 +50,9 @@ const formState = reactive<{
   deployHookUrl: string
   webAnalyticsToken: string
   analytics: DomainAnalytics
+  customPages: DomainCustomPages
   defaultRedirectStatus: 301 | 302 | 303 | 307 | 308
-  homeMode: 'landing' | 'redirect' | 'card'
+  homeMode: HomeMode
   homeRedirectUrl: string
   homeCardSlug: string
   cacheMaxAgeSeconds: number
@@ -53,6 +63,7 @@ const formState = reactive<{
   deployHookUrl: '',
   webAnalyticsToken: '',
   analytics: createDefaultDomainAnalytics(),
+  customPages: createDefaultDomainCustomPages(),
   defaultRedirectStatus: 302,
   homeMode: 'landing',
   homeRedirectUrl: '',
@@ -99,9 +110,11 @@ function analyticsBadgeColor(id: AnalyticsProviderId): 'warning' | 'primary' | '
 }
 
 const homeModeItems = [
-  { label: '默认简约着陆页 (landing)', value: 'landing' },
+  { label: '默认简约着陆页 (landing · 可编辑标题/描述)', value: 'landing' },
   { label: '首页直接重定向 (redirect)', value: 'redirect' },
-  { label: '首页展示指定聚合卡片 (card)', value: 'card' },
+  { label: '首页展示指定聚合卡片 (card · 支持 json-render 自由编排)', value: 'card' },
+  { label: '纯空白页 (blank · 极简空页面 + noindex)', value: 'blank' },
+  { label: '直接返回 404 (404 · 不生成 index.html)', value: '404' },
 ]
 
 const statusItems = [
@@ -111,10 +124,6 @@ const statusItems = [
   { label: '308 永久跳转', value: 308 },
 ]
 
-/**
- * Open the dialog to add a new managed shortlink domain. Use when the user wants to register a new domain.
- * @tool readonly
- */
 function openCreateModal() {
   editingDomain.value = null
   clearExistingHook.value = false
@@ -125,8 +134,9 @@ function openCreateModal() {
     deployHookUrl: '',
     webAnalyticsToken: '',
     analytics: createDefaultDomainAnalytics(),
+    customPages: createDefaultDomainCustomPages(),
     defaultRedirectStatus: systemDefaults.value.defaultRedirectStatus,
-    homeMode: 'landing',
+    homeMode: 'landing' as HomeMode,
     homeRedirectUrl: '',
     homeCardSlug: '',
     cacheMaxAgeSeconds: systemDefaults.value.defaultCacheMaxAgeSeconds,
@@ -138,6 +148,10 @@ function openEditModal(item: EnrichedDomainItem) {
   editingDomain.value = item.domain
   clearExistingHook.value = false
   const resolvedAnalytics = resolveDomainAnalytics(item.analytics, item.webAnalyticsToken)
+  const resolvedCustomPages: DomainCustomPages = {
+    ...createDefaultDomainCustomPages(),
+    ...(item.customPages ?? {}),
+  }
   Object.assign(formState, {
     domain: item.domain,
     displayName: item.displayName,
@@ -145,6 +159,7 @@ function openEditModal(item: EnrichedDomainItem) {
     deployHookUrl: '',
     webAnalyticsToken: resolvedAnalytics.cloudflare.token,
     analytics: resolvedAnalytics,
+    customPages: resolvedCustomPages,
     defaultRedirectStatus: item.defaultRedirectStatus,
     homeMode: item.homeMode,
     homeRedirectUrl: item.homeRedirectUrl || '',
@@ -165,6 +180,7 @@ async function onSubmit(event: FormSubmitEvent<FormSchema>) {
       ...event.data,
       webAnalyticsToken: resolvedAnalytics.cloudflare.token,
       analytics: resolvedAnalytics,
+      customPages: { ...formState.customPages },
       // When editing: empty input keeps existing secret hook unless user explicitly checks clearExistingHook
       deployHookUrl: editingDomain.value
         ? (clearExistingHook.value
@@ -200,10 +216,6 @@ async function onSubmit(event: FormSubmitEvent<FormSchema>) {
   }
 }
 
-/**
- * Remove a managed domain from the console list. Use when the user asks to unregister a specific domain.
- * @tool confirm
- */
 async function handleDelete(domain: string) {
   if (!import.meta.client) return
   if (!window.confirm(`确定从域名列表中移除 "${domain}" 吗？（D1 中该域名原有的 routes/cards 记录会保留以便恢复）`)) {
@@ -230,10 +242,6 @@ async function handleDelete(domain: string) {
   }
 }
 
-/**
- * Trigger a Cloudflare build and deploy for a specific domain. Use when the user wants to publish a domain's changes live.
- * @tool confirm
- */
 async function handleTriggerPublish(domain: string) {
   selectDomain(domain)
   await publishActiveDomain()
@@ -262,12 +270,26 @@ async function handleTriggerPublish(domain: string) {
     <template #body>
       <div class="mx-auto max-w-6xl space-y-5 p-6">
         <UAlert
-          color="info"
+          :color="hasDirectDeploy ? 'success' : 'info'"
           variant="subtle"
-          icon="i-lucide-lock"
-          title="单入口多域名安全隔离"
-          description="Deploy Hook URL 仅保存在私有 D1 数据库中，前端接口只返回脱敏状态，不会向浏览器明文下发。每个域名对应独立的 Cloudflare Worker 项目（通过 SITE_DOMAIN 环境变量区分构建产物）。"
-        />
+          :icon="hasDirectDeploy ? 'i-lucide-rocket' : 'i-lucide-lock'"
+          :title="hasDirectDeploy ? '已开启一键直推部署（Pure Assets-Only · 0 公开额度）' : '多域名独立分发 · 支持一键直推或 Deploy Hook'"
+          :description="
+            hasDirectDeploy
+              ? '点击任意域名的「一键部署」即可在 ~2 秒内直接生成并推送纯静态资产到 Cloudflare Worker，并自动绑定自定义域名（0 Worker 调用额度，无需手建 Git 项目）。'
+              : '前往「系统设置」填入 Cloudflare API Token 即可开启全域名 2 秒一键直推部署；也可在此为单个域名单独配置 Workers Builds Deploy Hook。'
+          "
+        >
+          <template v-if="!hasDirectDeploy" #actions>
+            <UButton
+              to="/admin/settings"
+              label="配置一键部署 Token"
+              icon="i-lucide-settings"
+              color="primary"
+              size="xs"
+            />
+          </template>
+        </UAlert>
 
         <div
           v-if="domains.length === 0"
@@ -309,7 +331,7 @@ async function handleTriggerPublish(domain: string) {
                   </div>
                   <p class="mt-0.5 text-xs text-muted">
                     {{ item.displayName }}
-                    <span v-if="item.workerName"> · Worker: {{ item.workerName }}</span>
+                    <span> · Worker: {{ item.workerName || defaultWorkerNameForDomain(item.domain) }}</span>
                   </p>
                 </div>
 
@@ -368,14 +390,20 @@ async function handleTriggerPublish(domain: string) {
               </div>
 
               <div class="flex items-center justify-between text-xs">
-                <span class="text-muted">Deploy Hook：</span>
+                <span class="text-muted">发布通道：</span>
                 <span
-                  v-if="item.hasDeployHook"
+                  v-if="hasDirectDeploy"
                   class="font-mono text-success"
                 >
-                  已配置 ({{ item.deployHookPreview }})
+                  一键直推就绪 (Assets-Only)
                 </span>
-                <span v-else class="text-warning">未配置</span>
+                <span
+                  v-else-if="item.hasDeployHook"
+                  class="font-mono text-success"
+                >
+                  Deploy Hook ({{ item.deployHookPreview }})
+                </span>
+                <span v-else class="text-warning">未配置（前往系统设置配 Token）</span>
               </div>
             </div>
 
@@ -393,13 +421,13 @@ async function handleTriggerPublish(domain: string) {
               </span>
 
               <UButton
-                label="触发发布"
+                :label="hasDirectDeploy ? '一键部署' : '触发发布'"
                 icon="i-lucide-rocket"
                 color="primary"
                 variant="soft"
                 size="xs"
                 :loading="publishing && activeDomain === item.domain"
-                :disabled="!item.hasDeployHook"
+                :disabled="!canPublishDomain(item)"
                 @click="handleTriggerPublish(item.domain)"
               />
             </div>
@@ -410,7 +438,7 @@ async function handleTriggerPublish(domain: string) {
       <UModal
         v-model:open="modalOpen"
         :title="editingDomain ? `编辑域名：${editingDomain}` : '添加管理域名'"
-        description="配置该域名对应的 Cloudflare Workers Builds Deploy Hook、多平台统计接入与首页策略。"
+        description="配置域名根路径策略、着陆页/404 自定义内容、多平台统计接入与部署选项。"
         :ui="{ content: 'sm:max-w-2xl', footer: 'justify-end' }"
       >
         <template #body>
@@ -425,7 +453,7 @@ async function handleTriggerPublish(domain: string) {
               <UFormField name="domain" label="域名 Hostname" required>
                 <UInput
                   v-model="formState.domain"
-                  placeholder="go.example.com"
+                  placeholder="btw.cx"
                   :disabled="Boolean(editingDomain)"
                   class="w-full font-mono"
                 />
@@ -443,18 +471,18 @@ async function handleTriggerPublish(domain: string) {
             <div class="grid gap-4 sm:grid-cols-2">
               <UFormField
                 name="workerName"
-                label="Worker 项目名称"
-                hint="免填 WORKER_NAME 环境变量"
-                description="填写后公开域名构建（pnpm run build:site）会自动以此作为 wrangler deploy 名称。"
+                label="Worker 名称"
+                hint="留空自动生成"
+                description="一键直推或 build:site 部署时使用的 Cloudflare Worker 名称。"
               >
                 <UInput
                   v-model="formState.workerName"
-                  placeholder="redirector-go"
+                  :placeholder="formState.domain ? defaultWorkerNameForDomain(formState.domain) : 'redirector-btw-cx'"
                   class="w-full font-mono"
                 />
               </UFormField>
 
-              <UFormField name="cacheMaxAgeSeconds" label="静态卡片缓存 (秒)" hint="默认继承系统设置">
+              <UFormField name="cacheMaxAgeSeconds" label="静态卡片缓存 (秒)" hint="继承系统默认">
                 <UInput
                   v-model.number="formState.cacheMaxAgeSeconds"
                   type="number"
@@ -466,9 +494,146 @@ async function handleTriggerPublish(domain: string) {
             </div>
 
             <UFormField
+              name="defaultRedirectStatus"
+              label="默认跳转状态码（301 / 302 / 307 / 308）"
+              description="作为新建短链、批量导入省略状态码及首页重定向模式的默认 HTTP 状态码（单条短链仍可独立自定义）。"
+            >
+              <USelect
+                v-model="formState.defaultRedirectStatus"
+                :items="statusItems"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+              />
+            </UFormField>
+
+            <!-- Root Path & Custom Page Content -->
+            <div class="space-y-4 rounded-xl border border-default bg-default/60 p-4">
+              <div>
+                <h4 class="flex items-center gap-1.5 text-sm font-semibold text-highlighted">
+                  <UIcon name="i-lucide-layout-template" class="size-4 text-primary" />
+                  根路径 (/) 与页面内容自定义
+                </h4>
+                <p class="mt-0.5 text-xs text-muted">
+                  支持着陆页、直接重定向、聚合卡片、纯空白页或直接返回 404；下方可直接编辑着陆页与 404 页面文案。
+                </p>
+              </div>
+
+              <UFormField name="homeMode" label="根路径 (/) 展示策略">
+                <USelect
+                  v-model="formState.homeMode"
+                  :items="homeModeItems"
+                  value-key="value"
+                  label-key="label"
+                  class="w-full"
+                />
+              </UFormField>
+
+              <UFormField
+                v-if="formState.homeMode === 'redirect'"
+                name="homeRedirectUrl"
+                label="首页重定向目标 URL"
+                :description="`将使用上方默认状态码（${formState.defaultRedirectStatus}）执行根路径 / 跳转。`"
+                required
+              >
+                <UInput
+                  v-model="formState.homeRedirectUrl"
+                  placeholder="https://example.com"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+
+              <UFormField
+                v-if="formState.homeMode === 'card'"
+                name="homeCardSlug"
+                label="首页展示的聚合卡片 Slug"
+                description="填写后访问根路径 / 将直接渲染该聚合卡片（可在「聚合卡片页」使用 json-render 自由编排整页样式）。"
+                required
+              >
+                <UInput
+                  v-model="formState.homeCardSlug"
+                  placeholder="links"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+
+              <div
+                v-if="formState.homeMode === 'landing'"
+                class="grid gap-3 rounded-lg border border-muted bg-elevated/60 p-3 sm:grid-cols-2"
+              >
+                <UFormField
+                  name="customPages.landingTitle"
+                  label="着陆页主标题"
+                  hint="留空用站点名"
+                >
+                  <UInput
+                    v-model="formState.customPages.landingTitle"
+                    :placeholder="formState.displayName || formState.domain || '站点标题'"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField
+                  name="customPages.landingDescription"
+                  label="着陆页副标题 / 简介"
+                  hint="留空用默认文案"
+                >
+                  <UInput
+                    v-model="formState.customPages.landingDescription"
+                    placeholder="极速边缘短链与聚合入口"
+                    class="w-full"
+                  />
+                </UFormField>
+              </div>
+
+              <UAlert
+                v-else-if="formState.homeMode === 'blank'"
+                color="neutral"
+                variant="subtle"
+                icon="i-lucide-square"
+                title="纯空白页模式"
+                description="根路径 / 将仅输出极简空 HTML（含 noindex, nofollow），不展示任何品牌文案与链接列表。"
+              />
+
+              <UAlert
+                v-else-if="formState.homeMode === '404'"
+                color="neutral"
+                variant="subtle"
+                icon="i-lucide-file-x-2"
+                title="根路径直接返回 HTTP 404"
+                description="发布时不会生成 /index.html，访客直接打开根域名将由 Cloudflare 边缘返回标准 HTTP 404 及下方自定义 404 页面。"
+              />
+
+              <!-- 404 Page Content Editor -->
+              <div class="space-y-3 rounded-lg border border-muted bg-elevated/60 p-3">
+                <span class="block text-xs font-medium text-highlighted">404 页面内容自定义</span>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <UFormField name="customPages.notFoundTitle" label="404 主标题" hint="留空用默认">
+                    <UInput
+                      v-model="formState.customPages.notFoundTitle"
+                      placeholder="链接不存在或已失效"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField name="customPages.notFoundDescription" label="404 说明文案" hint="留空用默认">
+                    <UInput
+                      v-model="formState.customPages.notFoundDescription"
+                      placeholder="请检查访问的短链拼写是否正确。"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+                <UCheckbox
+                  v-if="formState.homeMode !== '404'"
+                  v-model="formState.customPages.notFoundShowHomeLink"
+                  label="在 404 页面显示「返回首页」按钮"
+                />
+              </div>
+            </div>
+
+            <UFormField
               name="deployHookUrl"
-              label="Workers Builds Deploy Hook URL"
-              :description="editingDomain ? '出于安全考虑不回显已有密钥，留空表示保留原 Hook；填写新 URL 将覆盖。' : '在 Cloudflare Dashboard -> Workers -> Settings -> Builds -> Deploy Hooks 创建。'"
+              label="Workers Builds Deploy Hook URL（可选 · 仅未配一键部署 Token 时需要）"
+              :description="editingDomain ? '出于安全考虑不回显已有密钥，留空表示保留原 Hook；填写新 URL 将覆盖。' : '若已在「系统设置」配置了 Cloudflare API Token，这里直接留空即可。'"
             >
               <UInput
                 v-model="formState.deployHookUrl"
@@ -632,57 +797,6 @@ async function handleTriggerPublish(domain: string) {
                 Custom Beacon Webhook 通过 <code class="font-mono">navigator.sendBeacon</code> 发送 JSON POST，可直接对接 Matomo、Rybbit、Tinybird 或自建采集服务。
               </p>
             </div>
-
-            <UFormField
-              name="defaultRedirectStatus"
-              label="默认跳转状态码（301 / 302 / 307 / 308）"
-              description="作为新建短链、批量导入省略状态码及首页重定向模式的默认 HTTP 状态码（单条短链仍可独立自定义）。"
-            >
-              <USelect
-                v-model="formState.defaultRedirectStatus"
-                :items="statusItems"
-                value-key="value"
-                label-key="label"
-                class="w-full"
-              />
-            </UFormField>
-
-            <UFormField name="homeMode" label="根路径 (/) 展示策略">
-              <USelect
-                v-model="formState.homeMode"
-                :items="homeModeItems"
-                value-key="value"
-                label-key="label"
-                class="w-full"
-              />
-            </UFormField>
-
-            <UFormField
-              v-if="formState.homeMode === 'redirect'"
-              name="homeRedirectUrl"
-              label="首页重定向目标 URL"
-              :description="`将使用上方默认状态码（${formState.defaultRedirectStatus}）执行根路径 / 跳转。`"
-              required
-            >
-              <UInput
-                v-model="formState.homeRedirectUrl"
-                placeholder="https://example.com"
-                class="w-full font-mono"
-              />
-            </UFormField>
-
-            <UFormField
-              v-if="formState.homeMode === 'card'"
-              name="homeCardSlug"
-              label="首页展示的聚合卡片 Slug"
-              required
-            >
-              <UInput
-                v-model="formState.homeCardSlug"
-                placeholder="links"
-                class="w-full font-mono"
-              />
-            </UFormField>
           </UForm>
         </template>
 

@@ -14,11 +14,14 @@ import {
   normalizeRouteSource,
 } from '../../shared/schemas/common'
 import {
+  createDefaultDomainCustomPages,
   domainConfigInputSchema,
   domainConfigRecordSchema,
+  domainCustomPagesSchema,
   domainMetaSchema,
   type DomainAnalytics,
   type DomainConfigRecord,
+  type DomainCustomPages,
   type DomainMeta,
 } from '../../shared/schemas/domain'
 import {
@@ -45,6 +48,7 @@ interface DomainRow {
   deploy_hook_url: string
   web_analytics_token: string
   analytics_json?: string | null
+  custom_pages_json?: string | null
   default_redirect_status: number
   home_mode: string
   home_redirect_url: string | null
@@ -103,6 +107,7 @@ const INIT_SCHEMA_STATEMENTS = [
     deploy_hook_url TEXT NOT NULL DEFAULT '',
     web_analytics_token TEXT NOT NULL DEFAULT '',
     analytics_json TEXT NOT NULL DEFAULT '{}',
+    custom_pages_json TEXT NOT NULL DEFAULT '{}',
     default_redirect_status INTEGER NOT NULL DEFAULT 302,
     home_mode TEXT NOT NULL DEFAULT 'landing',
     home_redirect_url TEXT,
@@ -179,11 +184,23 @@ function parseAnalyticsJson(raw?: string | null): Partial<DomainAnalytics> | nul
   }
 }
 
+function parseCustomPagesJson(raw?: string | null): DomainCustomPages {
+  if (!raw || typeof raw !== 'string') return createDefaultDomainCustomPages()
+  try {
+    const parsed = JSON.parse(raw)
+    return domainCustomPagesSchema.parse(parsed && typeof parsed === 'object' ? parsed : {})
+  }
+  catch {
+    return createDefaultDomainCustomPages()
+  }
+}
+
 export function mapDomainRowToRecord(row: DomainRow): DomainConfigRecord {
   const resolvedAnalytics = resolveDomainAnalytics(
     parseAnalyticsJson(row.analytics_json),
     row.web_analytics_token ?? '',
   )
+  const resolvedCustomPages = parseCustomPagesJson(row.custom_pages_json)
   return domainConfigRecordSchema.parse({
     domain: row.domain,
     displayName: row.display_name,
@@ -191,6 +208,7 @@ export function mapDomainRowToRecord(row: DomainRow): DomainConfigRecord {
     deployHookUrl: row.deploy_hook_url ?? '',
     webAnalyticsToken: resolvedAnalytics.cloudflare.token,
     analytics: resolvedAnalytics,
+    customPages: resolvedCustomPages,
     defaultRedirectStatus: Number(row.default_redirect_status),
     homeMode: row.home_mode,
     homeRedirectUrl: row.home_redirect_url ?? undefined,
@@ -250,6 +268,11 @@ export class D1ConfigStore {
         .prepare(`ALTER TABLE domains ADD COLUMN analytics_json TEXT NOT NULL DEFAULT '{}'`)
         .run()
     }
+    if (!domainCols.some(c => c.name === 'custom_pages_json')) {
+      await this.db
+        .prepare(`ALTER TABLE domains ADD COLUMN custom_pages_json TEXT NOT NULL DEFAULT '{}'`)
+        .run()
+    }
     initializedDatabases.add(this.db)
   }
 
@@ -266,10 +289,10 @@ export class D1ConfigStore {
       .prepare(`
         INSERT OR IGNORE INTO domains (
           domain, display_name, worker_name, deploy_hook_url, web_analytics_token, analytics_json,
-          default_redirect_status, home_mode, home_redirect_url, home_card_slug,
+          custom_pages_json, default_redirect_status, home_mode, home_redirect_url, home_card_slug,
           cache_max_age_seconds, revision, last_modified_at, last_modified_by,
           last_published_revision, last_publish_status, created_at, updated_at
-        ) VALUES (?, ?, '', '', '', '{}', 302, 'landing', NULL, NULL, 60, 0, ?, ?, 0, 'idle', ?, ?)
+        ) VALUES (?, ?, '', '', '', '{}', '{}', 302, 'landing', NULL, NULL, 60, 0, ?, ?, 0, 'idle', ?, ?)
       `)
       .bind(domain, domain, now, actor, now, now)
       .run()
@@ -345,6 +368,10 @@ export class D1ConfigStore {
 
     const resolvedWebAnalyticsToken = resolvedAnalytics.cloudflare.token
     const analyticsJson = JSON.stringify(resolvedAnalytics)
+    const resolvedCustomPages = parsed.customPages !== undefined
+      ? domainCustomPagesSchema.parse(parsed.customPages)
+      : (existing ? parseCustomPagesJson(existing.custom_pages_json) : createDefaultDomainCustomPages())
+    const customPagesJson = JSON.stringify(resolvedCustomPages)
 
     if (existing) {
       await this.db
@@ -355,6 +382,7 @@ export class D1ConfigStore {
             deploy_hook_url = ?,
             web_analytics_token = ?,
             analytics_json = ?,
+            custom_pages_json = ?,
             default_redirect_status = ?,
             home_mode = ?,
             home_redirect_url = ?,
@@ -372,6 +400,7 @@ export class D1ConfigStore {
           resolvedHookUrl,
           resolvedWebAnalyticsToken,
           analyticsJson,
+          customPagesJson,
           parsed.defaultRedirectStatus,
           parsed.homeMode,
           parsed.homeRedirectUrl ?? null,
@@ -389,10 +418,10 @@ export class D1ConfigStore {
         .prepare(`
           INSERT INTO domains (
             domain, display_name, worker_name, deploy_hook_url, web_analytics_token, analytics_json,
-            default_redirect_status, home_mode, home_redirect_url, home_card_slug,
+            custom_pages_json, default_redirect_status, home_mode, home_redirect_url, home_card_slug,
             cache_max_age_seconds, revision, last_modified_at, last_modified_by,
             last_published_revision, last_publish_status, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0, 'idle', ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0, 'idle', ?, ?)
         `)
         .bind(
           parsed.domain,
@@ -401,6 +430,7 @@ export class D1ConfigStore {
           resolvedHookUrl,
           resolvedWebAnalyticsToken,
           analyticsJson,
+          customPagesJson,
           parsed.defaultRedirectStatus,
           parsed.homeMode,
           parsed.homeRedirectUrl ?? null,
@@ -419,6 +449,15 @@ export class D1ConfigStore {
       throw createError({ statusCode: 500, statusMessage: 'Internal Server Error', message: '域名保存失败' })
     }
     return updated
+  }
+
+  async setDomainWorkerName(rawDomain: string, workerName: string): Promise<void> {
+    await this.ensureSchema()
+    const domain = domainSchema.parse(rawDomain)
+    await this.db
+      .prepare('UPDATE domains SET worker_name = ? WHERE domain = ?')
+      .bind(workerName.trim(), domain)
+      .run()
   }
 
   async deleteDomain(rawDomain: string): Promise<void> {
@@ -790,8 +829,78 @@ export class D1ConfigStore {
   async saveSystemSettings(input: SystemSettingsInput, actor: string): Promise<SystemSettingsRecord> {
     await this.ensureSchema()
     const parsed = systemSettingsInputSchema.parse(input)
+    const existing = await this.getSystemSettings()
+    const resolvedDeployToken = parsed.cfDeployApiToken === undefined
+      ? (existing.cfDeployApiToken ?? '')
+      : parsed.cfDeployApiToken
+
     const now = new Date().toISOString()
-    const configJson = JSON.stringify(parsed)
+    const merged = {
+      ...parsed,
+      cfDeployApiToken: resolvedDeployToken,
+      mcpTokenHash: existing.mcpTokenHash ?? '',
+      mcpTokenPreview: existing.mcpTokenPreview ?? '',
+    }
+    const configJson = JSON.stringify(merged)
+
+    await this.db
+      .prepare(`
+        INSERT INTO system_settings (id, config_json, updated_at, updated_by)
+        VALUES (1, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          config_json = excluded.config_json,
+          updated_at = excluded.updated_at,
+          updated_by = excluded.updated_by
+      `)
+      .bind(configJson, now, actor)
+      .run()
+
+    return parseSystemSettingsJson(configJson, {
+      updatedAt: now,
+      updatedBy: actor,
+    })
+  }
+
+  async setMcpToken(hash: string, preview: string, actor: string): Promise<SystemSettingsRecord> {
+    await this.ensureSchema()
+    const existing = await this.getSystemSettings()
+    const now = new Date().toISOString()
+    const { updatedAt: _uAt, updatedBy: _uBy, ...rest } = existing
+    const configJson = JSON.stringify({
+      ...rest,
+      mcpEnabled: true,
+      mcpTokenHash: hash,
+      mcpTokenPreview: preview,
+    })
+
+    await this.db
+      .prepare(`
+        INSERT INTO system_settings (id, config_json, updated_at, updated_by)
+        VALUES (1, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          config_json = excluded.config_json,
+          updated_at = excluded.updated_at,
+          updated_by = excluded.updated_by
+      `)
+      .bind(configJson, now, actor)
+      .run()
+
+    return parseSystemSettingsJson(configJson, {
+      updatedAt: now,
+      updatedBy: actor,
+    })
+  }
+
+  async clearMcpToken(actor: string): Promise<SystemSettingsRecord> {
+    await this.ensureSchema()
+    const existing = await this.getSystemSettings()
+    const now = new Date().toISOString()
+    const { updatedAt: _uAt, updatedBy: _uBy, ...rest } = existing
+    const configJson = JSON.stringify({
+      ...rest,
+      mcpTokenHash: '',
+      mcpTokenPreview: '',
+    })
 
     await this.db
       .prepare(`

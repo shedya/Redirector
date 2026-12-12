@@ -26,7 +26,7 @@ export function normalizeAccessAudList(raw: string): string {
     .join(', ')
 }
 
-export const systemSettingsInputSchema = z.object({
+const systemSettingsBaseSchema = z.object({
   cfAccessTeamDomain: z
     .string()
     .trim()
@@ -47,7 +47,13 @@ export const systemSettingsInputSchema = z.object({
   cfAccountId: z.string().trim().max(64).optional().default(''),
   cfD1DatabaseId: z.string().trim().max(64).optional().default(''),
   d1DatabaseName: z.string().trim().max(64).optional().default('redirector-db'),
-}).superRefine((val, ctx) => {
+  // Private Cloudflare API Token for 1-click Assets Direct Upload: undefined keeps existing, '' clears
+  cfDeployApiToken: z.string().trim().max(256).optional(),
+  // Remote Streamable HTTP MCP Server (/api/mcp) switch
+  mcpEnabled: z.boolean().default(true),
+})
+
+export const systemSettingsInputSchema = systemSettingsBaseSchema.superRefine((val, ctx) => {
   if (val.cfAccessTeamDomain && !domainSchema.safeParse(val.cfAccessTeamDomain).success) {
     ctx.addIssue({
       code: 'custom',
@@ -85,14 +91,80 @@ export const systemSettingsInputSchema = z.object({
   }
 })
 
-export const systemSettingsRecordSchema = systemSettingsInputSchema.extend({
+export const systemSettingsRecordSchema = systemSettingsBaseSchema.extend({
+  cfDeployApiToken: z.string().trim().max(256).optional().default(''),
+  mcpTokenHash: z.string().trim().max(128).optional().default(''),
+  mcpTokenPreview: z.string().trim().max(64).optional().default(''),
   updatedAt: z.string().nullable().default(null),
   updatedBy: z.string().nullable().default(null),
 })
 
+export const publicSystemSettingsSchema = systemSettingsRecordSchema
+  .omit({ cfDeployApiToken: true, mcpTokenHash: true })
+  .extend({
+    hasCfDeployApiToken: z.boolean(),
+    cfDeployApiTokenPreview: z.string().optional(),
+    hasMcpToken: z.boolean(),
+    mcpTokenPreview: z.string().optional(),
+  })
+
 export type SystemSettingsInput = z.input<typeof systemSettingsInputSchema>
 export type SystemSettings = z.infer<typeof systemSettingsInputSchema>
 export type SystemSettingsRecord = z.infer<typeof systemSettingsRecordSchema>
+export type PublicSystemSettings = z.infer<typeof publicSystemSettingsSchema>
+
+export function maskSecretToken(token?: string): { hasToken: boolean, preview?: string } {
+  const trimmed = token?.trim() || ''
+  if (!trimmed) return { hasToken: false }
+  if (trimmed.length <= 8) return { hasToken: true, preview: '****' }
+  return {
+    hasToken: true,
+    preview: `${trimmed.slice(0, 4)}...${trimmed.slice(-4)}`,
+  }
+}
+
+export function toPublicSystemSettings(
+  record: SystemSettingsRecord,
+  options: boolean | { hasEnvDeployToken?: boolean, hasEnvMcpToken?: boolean } = false,
+): PublicSystemSettings {
+  const hasEnvDeployToken = typeof options === 'boolean' ? options : Boolean(options.hasEnvDeployToken)
+  const hasEnvMcpToken = typeof options === 'boolean' ? false : Boolean(options.hasEnvMcpToken)
+
+  const { cfDeployApiToken, mcpTokenHash, mcpTokenPreview, ...rest } = record
+  const masked = maskSecretToken(cfDeployApiToken)
+
+  const deployFields = (!masked.hasToken && hasEnvDeployToken)
+    ? {
+        hasCfDeployApiToken: true,
+        cfDeployApiTokenPreview: 'env:CF_DEPLOY_API_TOKEN',
+      }
+    : {
+        hasCfDeployApiToken: masked.hasToken,
+        cfDeployApiTokenPreview: masked.preview,
+      }
+
+  const hasD1Mcp = Boolean(mcpTokenHash?.trim())
+  const mcpFields = hasD1Mcp
+    ? {
+        hasMcpToken: true,
+        mcpTokenPreview: mcpTokenPreview?.trim() || 'rdr_****',
+      }
+    : hasEnvMcpToken
+      ? {
+          hasMcpToken: true,
+          mcpTokenPreview: 'env:MCP_API_TOKEN',
+        }
+      : {
+          hasMcpToken: false,
+          mcpTokenPreview: undefined,
+        }
+
+  return {
+    ...rest,
+    ...deployFields,
+    ...mcpFields,
+  }
+}
 
 export function createDefaultSystemSettings(): SystemSettingsRecord {
   return systemSettingsRecordSchema.parse({})

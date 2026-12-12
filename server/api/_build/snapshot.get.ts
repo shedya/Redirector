@@ -1,5 +1,9 @@
 import { createError, defineEventHandler } from 'h3'
-import { buildSnapshotSchema, type BuildSnapshot } from '../../../shared/schemas/domain'
+import {
+  buildSnapshotSchema,
+  createDefaultDomainCustomPages,
+  type BuildSnapshot,
+} from '../../../shared/schemas/domain'
 import { createDefaultDomainAnalytics } from '../../../shared/utils/analytics'
 
 const EMPTY_SNAPSHOT: BuildSnapshot = {
@@ -12,6 +16,7 @@ const EMPTY_SNAPSHOT: BuildSnapshot = {
     workerName: '',
     webAnalyticsToken: '',
     analytics: createDefaultDomainAnalytics(),
+    customPages: createDefaultDomainCustomPages(),
     defaultRedirectStatus: 302,
     homeMode: 'landing',
     cacheMaxAgeSeconds: 60,

@@ -19,8 +19,6 @@ onMounted(() => {
   bootstrap()
 })
 
-useAdminWebMcp()
-
 const showZeroTrustLockBanner = computed(() => {
   return Boolean(
     !authError.value
@@ -99,51 +97,58 @@ const selectedDomainModel = computed({
       :min-size="14"
       :default-size="16.5"
       :max-size="22"
-      class="border-r border-default bg-elevated/40"
+      class="bg-elevated/40"
+      :ui="{
+        header: 'border-b border-default',
+        body: 'gap-3 py-3',
+        footer: 'border-t border-default py-3',
+      }"
     >
       <template #header="{ collapsed }">
-        <div class="flex w-full flex-col gap-3">
-          <div class="flex items-center gap-2.5 px-1">
-            <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-inverted shadow-xs">
-              <UIcon name="i-lucide-waypoints" class="size-4.5" />
-            </div>
-            <div v-if="!collapsed" class="min-w-0 flex-1">
-              <p class="truncate text-sm font-semibold tracking-tight text-highlighted">
-                Redirector
-              </p>
-              <p class="truncate text-[11px] text-muted">
-                Edge Static Control
-              </p>
-            </div>
+        <NuxtLink
+          to="/admin"
+          class="flex w-full items-center gap-2.5 overflow-hidden"
+          :class="collapsed ? 'justify-center' : ''"
+        >
+          <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-inverted shadow-xs">
+            <UIcon name="i-lucide-waypoints" class="size-4.5" />
           </div>
-
-          <div v-if="!collapsed" class="w-full">
-            <USelect
-              v-if="domainSelectItems.length > 0"
-              v-model="selectedDomainModel"
-              :items="domainSelectItems"
-              value-key="value"
-              label-key="label"
-              icon="i-lucide-globe"
-              placeholder="选择管理域名"
-              size="sm"
-              class="w-full"
-            />
-            <UButton
-              v-else
-              to="/admin/domains"
-              label="添加第一个域名"
-              icon="i-lucide-plus"
-              color="primary"
-              variant="soft"
-              size="sm"
-              block
-            />
+          <div v-if="!collapsed" class="min-w-0 flex-1">
+            <p class="truncate text-sm font-semibold leading-tight tracking-tight text-highlighted">
+              Redirector
+            </p>
+            <p class="truncate text-[11px] leading-tight text-muted">
+              Edge Static Control
+            </p>
           </div>
-        </div>
+        </NuxtLink>
       </template>
 
       <template #default="{ collapsed }">
+        <div v-if="!collapsed" class="w-full shrink-0">
+          <USelect
+            v-if="domainSelectItems.length > 0"
+            v-model="selectedDomainModel"
+            :items="domainSelectItems"
+            value-key="value"
+            label-key="label"
+            icon="i-lucide-globe"
+            placeholder="选择管理域名"
+            size="sm"
+            class="w-full"
+          />
+          <UButton
+            v-else
+            to="/admin/domains"
+            label="添加第一个域名"
+            icon="i-lucide-plus"
+            color="primary"
+            variant="soft"
+            size="sm"
+            block
+          />
+        </div>
+
         <UNavigationMenu
           :collapsed="collapsed"
           :items="navItems"
@@ -154,15 +159,31 @@ const selectedDomainModel = computed({
       </template>
 
       <template #footer="{ collapsed }">
-        <div class="flex w-full flex-col gap-2 border-t border-muted pt-2.5">
-          <WebMcpStatusModal :collapsed="collapsed" />
+        <div
+          class="flex w-full flex-col gap-2.5"
+          :class="collapsed ? 'items-center' : ''"
+        >
+          <McpServerModal :collapsed="collapsed" />
 
-          <div class="flex w-full items-center justify-between gap-2">
+          <div
+            class="flex w-full items-center gap-2"
+            :class="collapsed ? 'justify-center' : 'justify-between'"
+          >
             <div v-if="!collapsed" class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
                 <span
                   class="size-2 shrink-0 rounded-full"
-                  :class="user?.bypass ? 'bg-warning' : authConfigStatus?.needsAccessSetup ? 'bg-warning' : 'bg-success'"
+                  :class="
+                    authError
+                      ? 'bg-error'
+                      : loading
+                        ? 'bg-neutral animate-pulse'
+                        : user?.bypass || authConfigStatus?.needsAccessSetup
+                          ? 'bg-warning'
+                          : user
+                            ? 'bg-success'
+                            : 'bg-error'
+                  "
                 />
                 <p class="truncate text-xs font-medium text-highlighted">
                   {{ user?.email || (loading ? '验证中...' : '未认证') }}
@@ -170,13 +191,17 @@ const selectedDomainModel = computed({
               </div>
               <p class="mt-0.5 truncate text-[11px] text-muted">
                 {{
-                  user?.bypass
-                    ? '本地开发模式（免 .dev.vars）'
-                    : authConfigStatus?.source === 'd1'
-                      ? 'Zero Trust · D1 已锁定'
-                      : authConfigStatus?.source === 'env'
-                        ? 'Zero Trust · 环境变量'
-                        : 'Zero Trust · 待锁定'
+                  authError
+                    ? '未通过 Zero Trust 鉴权'
+                    : loading
+                      ? '正在检查会话...'
+                      : user?.bypass
+                        ? '本地开发模式（免 .dev.vars）'
+                        : authConfigStatus?.source === 'd1'
+                          ? 'Zero Trust · D1 已锁定'
+                          : authConfigStatus?.source === 'env'
+                            ? 'Zero Trust · 环境变量'
+                            : 'Zero Trust · 待锁定'
                 }}
               </p>
             </div>
@@ -219,7 +244,7 @@ const selectedDomainModel = computed({
       </div>
     </div>
 
-    <div v-else class="flex min-w-0 flex-1 flex-col">
+    <div v-else class="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         v-if="showZeroTrustLockBanner"
         class="flex flex-wrap items-center justify-between gap-3 border-b border-warning/30 bg-warning/10 px-4 py-2.5 text-xs"
@@ -251,7 +276,5 @@ const selectedDomainModel = computed({
 
       <slot />
     </div>
-
-    <AgentActivityBar />
   </UDashboardGroup>
 </template>
