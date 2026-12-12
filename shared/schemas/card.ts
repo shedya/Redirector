@@ -139,6 +139,7 @@ export const cardLinkItemSchema = z.object({
       if (err) ctx.addIssue({ code: 'custom', message: err })
     }),
   icon: z.string().trim().max(64).optional().default('i-lucide-arrow-up-right'),
+  brandLogo: z.string().trim().max(48).optional().default(''),
   logoUrl: optionalSafeAssetImageUrlSchema,
   actionText: z.string().trim().max(32).optional().default(''),
   badge: z.string().trim().max(24).optional().default(''),

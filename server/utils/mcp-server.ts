@@ -211,7 +211,7 @@ export const REDIRECTOR_MCP_TOOLS: McpToolDefinition[] = [
             socials: { type: 'array' },
             links: {
               type: 'array',
-              description: '链接列表项：{ id, title, url, subtitle?, icon?, logoUrl?, actionText?, badge?, highlight?, enabled? }',
+              description: '链接列表项：{ id, title, url, subtitle?, icon?, brandLogo? (apple-music/itunes-store/spotify/youtube/youtube-music/tidal/deezer/soundcloud/netease-music/qq-music/bilibili/listen/newsletter), logoUrl?, actionText?, badge?, highlight?, enabled? }',
             },
             jsonSpec: { type: 'object', description: '@json-render/vue 的 { root, elements } 规范对象' },
             seo: { type: 'object' },

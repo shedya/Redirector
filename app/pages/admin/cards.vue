@@ -22,7 +22,11 @@ import {
   type CardThemePreset,
   type SocialPlatform,
 } from '~~/shared/schemas/card'
-import { MUSIC_BRAND_ICONS } from '~~/shared/utils/brand-icons'
+import {
+  BRAND_LOGO_LIBRARY,
+  renderBrandLogoSvg,
+  type BrandLogoEntry,
+} from '~~/shared/utils/brand-logos'
 import {
   CARD_CUSTOM_CSS_SELECTORS,
   CARD_GRADIENT_PRESETS,
@@ -84,6 +88,7 @@ function createEmptyCard(): CardConfig {
         subtitle: '点击访问',
         url: 'https://example.com',
         icon: 'i-lucide-arrow-up-right',
+        brandLogo: '',
         logoUrl: undefined,
         actionText: '',
         badge: '',
@@ -487,6 +492,13 @@ const linkIconItems: Array<{ label: string, value: string }> = COMMON_LINK_ICONS
   label: item.label,
   value: item.value,
 }))
+const brandLogoOptions: Array<{ label: string, value: string }> = [
+  { label: '不使用横版 Logo（图标 + 标题）', value: '' },
+  ...BRAND_LOGO_LIBRARY.map(entry => ({
+    label: `内置横版 · ${entry.label}`,
+    value: entry.id,
+  })),
+]
 
 async function loadCards(preferSlug?: string) {
   if (!activeDomain.value) {
@@ -544,6 +556,7 @@ function selectCard(card: CardConfig) {
   }
   cloned.links = (cloned.links ?? []).map(link => ({
     ...link,
+    brandLogo: link.brandLogo ?? '',
     logoUrl: link.logoUrl,
     actionText: link.actionText ?? '',
   }))
@@ -574,6 +587,7 @@ function addLink() {
     subtitle: '',
     url: 'https://',
     icon: 'i-lucide-arrow-up-right',
+    brandLogo: '',
     logoUrl: undefined,
     actionText: draft.value.theme.layout === 'smartlink' ? '播放' : '',
     badge: '',
@@ -583,15 +597,16 @@ function addLink() {
   draft.value.links.push(item)
 }
 
-function addBrandLink(brand: (typeof MUSIC_BRAND_ICONS)[number]) {
+function addBrandLink(entry: BrandLogoEntry) {
   const item: CardLinkItem = {
     id: `lnk_${Date.now().toString(36)}_${draft.value.links.length}`,
-    title: brand.label,
+    title: entry.label,
     subtitle: '',
-    url: 'https://',
-    icon: brand.icon,
+    url: entry.defaultUrl,
+    icon: entry.fallbackIcon,
+    brandLogo: entry.id,
     logoUrl: undefined,
-    actionText: brand.defaultActionText,
+    actionText: entry.defaultActionText,
     badge: '',
     highlight: false,
     enabled: true,
@@ -619,20 +634,23 @@ function applySmartLinkStarter() {
   }
   const ts = Date.now().toString(36)
   draft.value.links = [
-    { id: `sl_${ts}_1`, title: 'Apple Music', subtitle: '', url: 'https://music.apple.com', icon: 'i-simple-icons-applemusic', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_2`, title: 'iTunes Store', subtitle: '', url: 'https://music.apple.com', icon: 'i-simple-icons-itunes', logoUrl: undefined, actionText: '下载', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_3`, title: 'Spotify', subtitle: '', url: 'https://open.spotify.com', icon: 'i-simple-icons-spotify', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_4`, title: 'YouTube', subtitle: '', url: 'https://youtube.com', icon: 'i-simple-icons-youtube', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_5`, title: 'YouTube Music', subtitle: '', url: 'https://music.youtube.com', icon: 'i-simple-icons-youtubemusic', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_6`, title: 'TIDAL', subtitle: '', url: 'https://tidal.com', icon: 'i-simple-icons-tidal', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_7`, title: 'Deezer', subtitle: '', url: 'https://deezer.com', icon: 'i-simple-icons-deezer', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_1`, title: 'Apple Music', subtitle: '', url: 'https://music.apple.com', icon: 'i-simple-icons-applemusic', brandLogo: 'apple-music', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_2`, title: 'iTunes Store', subtitle: '', url: 'https://music.apple.com', icon: 'i-simple-icons-itunes', brandLogo: 'itunes-store', logoUrl: undefined, actionText: '下载', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_3`, title: 'Spotify', subtitle: '', url: 'https://open.spotify.com', icon: 'i-simple-icons-spotify', brandLogo: 'spotify', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_4`, title: 'YouTube', subtitle: '', url: 'https://youtube.com', icon: 'i-simple-icons-youtube', brandLogo: 'youtube', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_5`, title: 'YouTube Music', subtitle: '', url: 'https://music.youtube.com', icon: 'i-simple-icons-youtubemusic', brandLogo: 'youtube-music', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_6`, title: 'TIDAL', subtitle: '', url: 'https://tidal.com', icon: 'i-simple-icons-tidal', brandLogo: 'tidal', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_7`, title: 'Deezer', subtitle: '', url: 'https://deezer.com', icon: 'i-simple-icons-deezer', brandLogo: 'deezer', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_8`, title: 'LISTEN', subtitle: '', url: 'https://example.com/single', icon: 'i-lucide-headphones', brandLogo: 'listen', logoUrl: undefined, actionText: 'ORIGINAL', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_9`, title: 'LISTEN Remix', subtitle: '', url: 'https://example.com/remix', icon: 'i-lucide-headphones', brandLogo: 'listen', logoUrl: undefined, actionText: 'REMIX', badge: '', highlight: false, enabled: true },
+    { id: `sl_${ts}_10`, title: '邮件订阅', subtitle: '', url: 'mailto:hello@example.com', icon: 'i-lucide-mail', brandLogo: 'newsletter', logoUrl: undefined, actionText: 'Join', badge: '', highlight: false, enabled: true },
   ]
   if (!draft.value.footerText || draft.value.footerText.startsWith('Powered by')) {
     draft.value.footerText = 'This page may contain affiliate links.\n© All rights reserved.'
   }
   toast.add({
     title: '已套用 Linkfire 媒体发行页模板',
-    description: '填上专辑封面图与音频试听直链后，背景会自动生成高斯模糊氛围光效。',
+    description: '已自动填入内置横版品牌 Logo，补上专辑封面图与音频试听直链即可预览完整效果。',
     color: 'success',
     icon: 'i-lucide-disc-3',
   })
@@ -1441,27 +1459,36 @@ async function deleteCurrentCard() {
                   />
                 </div>
 
-                <!-- Quick-add Music & Media Platforms -->
-                <div class="space-y-1.5 rounded-xl border border-muted bg-default p-3">
-                  <p class="text-[11px] font-semibold text-muted">
-                    一键添加常用流媒体平台
-                  </p>
+                <!-- Quick-add Self-Maintained Horizontal Brand Wordmark Logos -->
+                <div class="space-y-2 rounded-xl border border-muted bg-default p-3">
+                  <div class="flex flex-wrap items-center justify-between gap-1">
+                    <p class="text-[11px] font-semibold text-highlighted">
+                      内置横版品牌 Logo 库（点击直接添加 · 纯内联 SVG 零外链）
+                    </p>
+                    <span class="text-[10px] text-muted">
+                      共 {{ BRAND_LOGO_LIBRARY.length }} 款 · 自动适配浅色/暗色主题
+                    </span>
+                  </div>
                   <div class="flex flex-wrap gap-1.5">
                     <button
-                      v-for="brand in MUSIC_BRAND_ICONS"
-                      :key="brand.key"
+                      v-for="entry in BRAND_LOGO_LIBRARY"
+                      :key="entry.id"
                       type="button"
-                      class="inline-flex items-center gap-1.5 rounded-lg border border-default bg-elevated px-2.5 py-1 text-xs font-medium text-default transition-colors hover:border-primary hover:text-primary"
-                      @click="addBrandLink(brand)"
+                      :title="`添加 ${entry.label} 横版 Logo`"
+                      class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-primary hover:shadow-xs dark:border-zinc-700"
+                      @click="addBrandLink(entry)"
                     >
-                      <UIcon :name="brand.icon" class="size-3.5" :style="{ color: brand.color }" />
-                      + {{ brand.label }}
+                      <UIcon name="i-lucide-plus" class="size-3 shrink-0 text-zinc-400" />
+                      <span
+                        class="admin-brand-chip-svg inline-flex h-4 items-center"
+                        v-html="renderBrandLogoSvg(entry.id, false)"
+                      />
                     </button>
                   </div>
                 </div>
 
                 <div v-if="draft.links.length === 0" class="rounded-xl border border-dashed border-default p-6 text-center text-sm text-muted">
-                  暂无链接按钮，点击右上角「添加链接」或上方流媒体平台快捷添加。
+                  暂无链接按钮，点击右上角「添加链接」或上方内置品牌 Logo 快捷添加。
                 </div>
 
                 <div v-else class="space-y-3">
@@ -1471,7 +1498,14 @@ async function deleteCurrentCard() {
                     class="rounded-xl border border-muted bg-default p-4 space-y-3"
                   >
                     <div class="flex items-center justify-between gap-2">
-                      <span class="font-mono text-xs text-muted">#{{ index + 1 }}</span>
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class="font-mono text-xs text-muted">#{{ index + 1 }}</span>
+                        <span
+                          v-if="!link.logoUrl && link.brandLogo && renderBrandLogoSvg(link.brandLogo, false)"
+                          class="admin-brand-chip-svg inline-flex h-5 items-center rounded-md border border-zinc-200 bg-white px-2 py-0.5"
+                          v-html="renderBrandLogoSvg(link.brandLogo, false)"
+                        />
+                      </div>
                       <div class="flex items-center gap-1">
                         <UButton
                           icon="i-lucide-arrow-up"
@@ -1508,11 +1542,27 @@ async function deleteCurrentCard() {
                     <UInput v-model="link.url" placeholder="https://... 或站内短链 /gh" size="sm" class="w-full font-mono" />
 
                     <div class="grid gap-3 sm:grid-cols-2">
-                      <UInput v-model="link.subtitle" placeholder="副标题说明（可选）" size="sm" />
-                      <UInput v-model="link.logoUrl" placeholder="自定义品牌 Logo 图片 URL（可选，覆盖图标与标题）" size="sm" class="font-mono" />
+                      <USelect
+                        v-model="link.brandLogo"
+                        :items="brandLogoOptions"
+                        value-key="value"
+                        label-key="label"
+                        size="sm"
+                      />
+                      <UInput
+                        v-model="link.logoUrl"
+                        placeholder="自定义 Logo 图片 URL（优先级最高，覆盖内置 Logo）"
+                        size="sm"
+                        class="font-mono"
+                      />
                     </div>
 
-                    <div class="grid gap-3 sm:grid-cols-3">
+                    <div class="grid gap-3 sm:grid-cols-2">
+                      <UInput v-model="link.subtitle" placeholder="副标题说明（可选）" size="sm" />
+                      <UInput v-model="link.badge" placeholder="角标如 NEW / HOT（可选）" size="sm" />
+                    </div>
+
+                    <div class="grid gap-3 sm:grid-cols-2">
                       <USelect
                         v-model="link.icon"
                         :items="linkIconItems"
@@ -1520,7 +1570,6 @@ async function deleteCurrentCard() {
                         label-key="label"
                         size="sm"
                       />
-                      <UInput v-model="link.badge" placeholder="角标如 NEW / HOT" size="sm" />
                       <div class="flex items-center">
                         <UCheckbox v-model="link.highlight" label="高亮主推按钮" />
                       </div>
@@ -2225,3 +2274,13 @@ async function deleteCurrentCard() {
     </template>
   </UDashboardPanel>
 </template>
+
+<style scoped>
+.admin-brand-chip-svg :deep(svg) {
+  display: block;
+  height: 15px;
+  width: auto;
+  max-width: 120px;
+}
+</style>
+

@@ -32,6 +32,7 @@ import {
 } from '../shared/schemas/domain'
 import { toPublicSystemSettings } from '../shared/schemas/settings'
 import { createDefaultDomainAnalytics } from '../shared/utils/analytics'
+import { BRAND_LOGO_LIBRARY, renderBrandLogoSvg } from '../shared/utils/brand-logos'
 import {
   buildDirectUploadSiteBundle,
   renderStaticCardHtml,
@@ -132,6 +133,7 @@ function makeSampleCard(overrides: Partial<CardConfig> = {}): CardConfig {
         subtitle: '0 Worker quota',
         url: 'https://github.com/shedya/Redirector',
         icon: 'i-simple-icons-github',
+        brandLogo: '',
         actionText: '',
         badge: 'NEW',
         highlight: true,
@@ -276,6 +278,7 @@ describe('static-site-renderer', () => {
           subtitle: '',
           url: 'https://music.apple.com/track/1',
           icon: 'i-simple-icons-applemusic',
+          brandLogo: '',
           actionText: '播放',
           badge: '',
           highlight: false,
@@ -287,6 +290,7 @@ describe('static-site-renderer', () => {
           subtitle: '',
           url: 'https://music.apple.com/buy/1',
           icon: 'i-simple-icons-itunes',
+          brandLogo: '',
           actionText: '下载',
           badge: '',
           highlight: false,
@@ -298,6 +302,7 @@ describe('static-site-renderer', () => {
           subtitle: '',
           url: 'https://open.spotify.com/track/1',
           icon: 'i-simple-icons-spotify',
+          brandLogo: 'spotify',
           logoUrl: 'https://cdn.example.com/spotify-wordmark.svg',
           actionText: '播放',
           badge: '',
@@ -321,6 +326,107 @@ describe('static-site-renderer', () => {
     expect(html).toContain('>播放</span>')
     expect(html).toContain('>下载</span>')
     expect(html).toContain('getElementById("r-audio")')
+  })
+
+  it('renders self-maintained horizontal brandLogo SVGs with light/dark adaptation and respects logoUrl override', () => {
+    expect(BRAND_LOGO_LIBRARY.length).toBeGreaterThanOrEqual(13)
+
+    // Light & dark contrast switching
+    const appleLight = renderBrandLogoSvg('apple-music', false)
+    const tidalDark = renderBrandLogoSvg('tidal', true)
+    expect(appleLight).toContain('aria-label="Apple Music"')
+    expect(appleLight).toContain('fill="#09090b"')
+    expect(tidalDark).toContain('aria-label="TIDAL"')
+    expect(tidalDark).toContain('fill="#ffffff"')
+
+    // Unknown or XSS strings must never produce markup
+    expect(renderBrandLogoSvg('<script>alert(1)</script>', false)).toBeNull()
+    expect(renderBrandLogoSvg('non-existent-brand', true)).toBeNull()
+
+    const card = makeSampleCard({
+      slug: 'wordmarks',
+      theme: cardThemeSchema.parse({
+        preset: 'minimal',
+        layout: 'smartlink',
+        backgroundType: 'cover-blur',
+      }),
+      links: [
+        {
+          id: 'w1',
+          title: 'Apple Music',
+          subtitle: '',
+          url: 'https://music.apple.com',
+          icon: 'i-simple-icons-applemusic',
+          brandLogo: 'apple-music',
+          actionText: '',
+          badge: '',
+          highlight: false,
+          enabled: true,
+        },
+        {
+          id: 'w2',
+          title: 'Deezer',
+          subtitle: '',
+          url: 'https://deezer.com',
+          icon: 'i-simple-icons-deezer',
+          brandLogo: 'deezer',
+          actionText: '',
+          badge: '',
+          highlight: false,
+          enabled: true,
+        },
+        {
+          id: 'w3',
+          title: 'LISTEN',
+          subtitle: '',
+          url: 'https://example.com/remix',
+          icon: 'i-lucide-headphones',
+          brandLogo: 'listen',
+          actionText: 'REMIX',
+          badge: '',
+          highlight: false,
+          enabled: true,
+        },
+        {
+          id: 'w4',
+          title: 'Newsletter',
+          subtitle: '',
+          url: 'mailto:hello@example.com',
+          icon: 'i-lucide-mail',
+          brandLogo: 'newsletter',
+          actionText: '',
+          badge: '',
+          highlight: false,
+          enabled: true,
+        },
+        {
+          id: 'w5',
+          title: 'Custom Override',
+          subtitle: '',
+          url: 'https://open.spotify.com',
+          icon: 'i-simple-icons-spotify',
+          brandLogo: 'spotify',
+          logoUrl: 'https://cdn.example.com/custom-logo.png',
+          actionText: '播放',
+          badge: '',
+          highlight: false,
+          enabled: true,
+        },
+      ],
+    })
+
+    const html = renderStaticCardHtml(card, { domain: 'btw.cx' })
+    expect(html).toContain('class="sl-brand-svg"')
+    expect(html).toContain('aria-label="Apple Music"')
+    expect(html).toContain('aria-label="DEEZER"')
+    expect(html).toContain('aria-label="LISTEN"')
+    expect(html).toContain('>REMIX</span>')
+    expect(html).toContain('aria-label="Newsletter"')
+    // Default actionText from BRAND_LOGO_LIBRARY ('Join') kicks in when actionText is empty
+    expect(html).toContain('>Join</span>')
+    // Custom logoUrl overrides built-in brandLogo 'spotify'
+    expect(html).toContain('class="sl-logo" src="https://cdn.example.com/custom-logo.png"')
+    expect(html).not.toContain('aria-label="Spotify"')
   })
 
   it('builds Direct Upload bundles correctly for all 5 homeModes and customPages copy', () => {

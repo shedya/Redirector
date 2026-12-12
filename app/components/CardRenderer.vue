@@ -14,6 +14,10 @@ import {
   getBrandIconColor,
 } from '~~/shared/utils/brand-icons'
 import {
+  getBrandLogoEntry,
+  renderBrandLogoSvg,
+} from '~~/shared/utils/brand-logos'
+import {
   BUTTON_RADIUS_CLASS,
   CARD_AVATAR_RADIUS_PX,
   CARD_BANNER_HEIGHT_PX,
@@ -353,9 +357,15 @@ function getSafeLinkLogo(link: CardLinkItem): string | null {
   return sanitizeCardImageUrl(link.logoUrl)
 }
 
+function getBrandLogoSvg(link: CardLinkItem, forceDark = false): string | null {
+  return renderBrandLogoSvg(link.brandLogo, forceDark || isDarkPreset.value)
+}
+
 function getLinkActionLabel(link: CardLinkItem): string {
   if (link.actionText?.trim()) return link.actionText.trim()
-  return findBrandIconMeta(link.icon)?.defaultActionText || '播放'
+  return getBrandLogoEntry(link.brandLogo)?.defaultActionText
+    || findBrandIconMeta(link.icon)?.defaultActionText
+    || '播放'
 }
 
 function getIconBrandStyle(link: CardLinkItem): CSSProperties | undefined {
@@ -650,14 +660,41 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
             @click="handleLinkClick($event, link)"
           >
             <span class="flex min-w-0 flex-1 items-center gap-3">
-              <img
-                v-if="getSafeLinkLogo(link)"
-                :src="getSafeLinkLogo(link)!"
-                :alt="link.title"
-                class="h-7 max-w-[155px] shrink-0 object-contain"
-                loading="lazy"
-                decoding="async"
-              >
+              <template v-if="getSafeLinkLogo(link)">
+                <img
+                  :src="getSafeLinkLogo(link)!"
+                  :alt="link.title"
+                  class="h-7 max-w-[155px] shrink-0 object-contain"
+                  loading="lazy"
+                  decoding="async"
+                >
+                <span
+                  v-if="link.badge"
+                  class="rc-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                >
+                  {{ link.badge }}
+                </span>
+              </template>
+              <template v-else-if="getBrandLogoSvg(link)">
+                <span class="flex min-w-0 flex-col items-start">
+                  <span
+                    class="rc-brand-wordmark inline-flex h-7 max-w-[175px] shrink-0 items-center"
+                    v-html="getBrandLogoSvg(link)"
+                  />
+                  <span
+                    v-if="link.subtitle"
+                    class="mt-0.5 block max-w-full truncate text-[11px] opacity-65"
+                  >
+                    {{ link.subtitle }}
+                  </span>
+                </span>
+                <span
+                  v-if="link.badge"
+                  class="rc-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                >
+                  {{ link.badge }}
+                </span>
+              </template>
               <template v-else>
                 <span
                   class="flex size-8 shrink-0 items-center justify-center"
@@ -875,43 +912,68 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                 ]"
                 @click="handleLinkClick($event, link)"
               >
-                <span
-                  class="rc-link-icon flex size-9 shrink-0 items-center justify-center rounded-lg"
-                  :style="getIconBrandStyle(link)"
-                >
-                  <img
-                    v-if="getSafeLinkLogo(link)"
-                    :src="getSafeLinkLogo(link)!"
-                    :alt="link.title"
-                    class="size-5 object-contain"
-                  >
-                  <UIcon
-                    v-else
-                    :name="link.icon || 'i-lucide-arrow-up-right'"
-                    class="size-4.5"
-                  />
-                </span>
-
-                <span class="min-w-0 flex-1 text-left">
-                  <span class="flex items-center gap-2">
-                    <span class="truncate text-sm font-semibold leading-snug">
-                      {{ link.title }}
+                <template v-if="!getSafeLinkLogo(link) && getBrandLogoSvg(link, link.highlight)">
+                  <span class="min-w-0 flex-1 text-left">
+                    <span class="flex items-center gap-2">
+                      <span
+                        class="rc-brand-wordmark inline-flex h-6 max-w-[175px] shrink-0 items-center"
+                        v-html="getBrandLogoSvg(link, link.highlight)"
+                      />
+                      <span
+                        v-if="link.badge"
+                        class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                        :class="link.highlight ? 'bg-white/20 text-white' : 'rc-badge'"
+                      >
+                        {{ link.badge }}
+                      </span>
                     </span>
                     <span
-                      v-if="link.badge"
-                      class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                      :class="link.highlight ? 'bg-white/20 text-white' : 'rc-badge'"
+                      v-if="link.subtitle"
+                      class="mt-0.5 block truncate text-xs opacity-75"
                     >
-                      {{ link.badge }}
+                      {{ link.subtitle }}
                     </span>
                   </span>
+                </template>
+                <template v-else>
                   <span
-                    v-if="link.subtitle"
-                    class="mt-0.5 block truncate text-xs opacity-75"
+                    class="rc-link-icon flex size-9 shrink-0 items-center justify-center rounded-lg"
+                    :style="getIconBrandStyle(link)"
                   >
-                    {{ link.subtitle }}
+                    <img
+                      v-if="getSafeLinkLogo(link)"
+                      :src="getSafeLinkLogo(link)!"
+                      :alt="link.title"
+                      class="size-5 object-contain"
+                    >
+                    <UIcon
+                      v-else
+                      :name="link.icon || 'i-lucide-arrow-up-right'"
+                      class="size-4.5"
+                    />
                   </span>
-                </span>
+
+                  <span class="min-w-0 flex-1 text-left">
+                    <span class="flex items-center gap-2">
+                      <span class="truncate text-sm font-semibold leading-snug">
+                        {{ link.title }}
+                      </span>
+                      <span
+                        v-if="link.badge"
+                        class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                        :class="link.highlight ? 'bg-white/20 text-white' : 'rc-badge'"
+                      >
+                        {{ link.badge }}
+                      </span>
+                    </span>
+                    <span
+                      v-if="link.subtitle"
+                      class="mt-0.5 block truncate text-xs opacity-75"
+                    >
+                      {{ link.subtitle }}
+                    </span>
+                  </span>
+                </template>
 
                 <span
                   v-if="link.actionText"
@@ -1035,6 +1097,13 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
 .rc-sl-cta.is-highlight {
   background: var(--rc-hl-bg);
   color: var(--rc-hl-text);
+}
+
+.rc-brand-wordmark :deep(svg) {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
 }
 </style>
 

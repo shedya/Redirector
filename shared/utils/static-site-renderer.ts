@@ -5,6 +5,7 @@ import type { RedirectRule } from '../schemas/route'
 import type { SystemSettingsRecord } from '../schemas/settings'
 import { hasAnyAnalyticsProvider, isSafeAnalyticsHttpUrl, isValidGa4MeasurementId, mergeDomainAnalytics, resolveDomainAnalytics } from './analytics'
 import { findBrandIconMeta, getBrandIconColor } from './brand-icons'
+import { getBrandLogoEntry, renderBrandLogoSvg } from './brand-logos'
 import {
   CARD_AVATAR_RADIUS_PX,
   CARD_BANNER_HEIGHT_PX,
@@ -662,11 +663,17 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
       const href = sanitizeHref(link.url)
       const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
       const logoSrc = sanitizeCardImageUrl(link.logoUrl)
+      const brandLogoSvg = !logoSrc ? renderBrandLogoSvg(link.brandLogo, palette.isDark) : null
       const brandColor = !link.highlight ? getBrandIconColor(link.icon, palette.isDark) : undefined
-      const ctaLabel = link.actionText?.trim() || findBrandIconMeta(link.icon)?.defaultActionText || '播放'
+      const ctaLabel = link.actionText?.trim()
+        || getBrandLogoEntry(link.brandLogo)?.defaultActionText
+        || findBrandIconMeta(link.icon)?.defaultActionText
+        || '播放'
       const leftHtml = logoSrc
-        ? `<img class="sl-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(link.title)}" loading="lazy">`
-        : `<span class="sl-icon"${brandColor ? ` style="color:${brandColor}"` : ''}>${renderInlineIconSvg(link.icon || 'music', 24)}</span>
+        ? `<img class="sl-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(link.title)}" loading="lazy">${link.badge ? `<span class="badge">${escapeHtml(link.badge)}</span>` : ''}`
+        : brandLogoSvg
+          ? `<span class="sl-brand-wrap"><span class="sl-brand-svg">${brandLogoSvg}</span>${link.subtitle ? `<span class="sl-sub">${escapeHtml(link.subtitle)}</span>` : ''}</span>${link.badge ? `<span class="badge">${escapeHtml(link.badge)}</span>` : ''}`
+          : `<span class="sl-icon"${brandColor ? ` style="color:${brandColor}"` : ''}>${renderInlineIconSvg(link.icon || 'music', 24)}</span>
           <span class="sl-meta">
             <span class="sl-name">${escapeHtml(link.title)}${link.badge ? `<span class="badge">${escapeHtml(link.badge)}</span>` : ''}</span>
             ${link.subtitle ? `<span class="sl-sub">${escapeHtml(link.subtitle)}</span>` : ''}
@@ -710,6 +717,7 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
         const href = sanitizeHref(link.url)
         const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
         const logoSrc = sanitizeCardImageUrl(link.logoUrl)
+        const brandLogoSvg = !logoSrc ? renderBrandLogoSvg(link.brandLogo, palette.isDark || link.highlight) : null
         const brandColor = !link.highlight ? getBrandIconColor(link.icon, palette.isDark) : undefined
         const iconHtml = logoSrc
           ? `<img class="link-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(link.title)}" loading="lazy">`
@@ -717,6 +725,15 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
         const rightHtml = link.actionText?.trim()
           ? `<span class="link-cta${link.highlight ? ' is-hl' : ''}">${escapeHtml(link.actionText.trim())}</span>`
           : `<span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 15)}</span>`
+        if (brandLogoSvg) {
+          return `<a class="link-btn redirector-link${link.highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
+          <span class="link-body">
+            <span class="link-brand-row"><span class="link-brand-svg">${brandLogoSvg}</span>${link.badge ? `<span class="link-badge">${escapeHtml(link.badge)}</span>` : ''}</span>
+            ${link.subtitle ? `<span class="link-sub">${escapeHtml(link.subtitle)}</span>` : ''}
+          </span>
+          ${rightHtml}
+        </a>`
+        }
         return `<a class="link-btn redirector-link${link.highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
           <span class="link-icon"${brandColor ? ` style="color:${brandColor}"` : ''}>${iconHtml}</span>
           <span class="link-body">
@@ -864,6 +881,11 @@ h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weigh
 .sl-row:hover{background:var(--sl-row-hover)}
 .sl-left{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
 .sl-logo{height:28px;max-width:155px;object-fit:contain;flex-shrink:0}
+.sl-brand-wrap{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.sl-brand-svg,.link-brand-svg{display:inline-flex;align-items:center;height:28px;max-width:175px;flex-shrink:0}
+.link-brand-svg{height:24px}
+.sl-brand-svg svg,.link-brand-svg svg{display:block;max-width:100%;max-height:100%;width:auto}
+.link-brand-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sl-icon{width:32px;height:32px;display:grid;place-items:center;flex-shrink:0}
 .sl-meta{min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left}
 .sl-name{font-size:15px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
