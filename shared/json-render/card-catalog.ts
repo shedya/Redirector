@@ -493,6 +493,7 @@ export function getCardCatalogPrompt(): string {
       'All icons should use Lucide (i-lucide-*) or Simple Icons (i-simple-icons-*) class names.',
       `Keep total elements concise (under ${CARD_JSON_SPEC_MAX_ELEMENTS} elements) so static prerendered pages stay lightweight and zero-quota.`,
       'When using ActionButton, attach action bindings on the element "on.press" (for example {"action":"copy_text","params":{"text":"hello@example.com","successMessage":"已复制邮箱"}}).',
+      'Optional multi-language support (0 Worker quota): built-in phrases (选择收听平台/Choose music service, Single/单曲, Album/专辑, Pre-save/预存, 播放/Play, 观看/Watch, 下载/Download) auto-translate; for custom per-element translations, include optional top-level "state": { "i18n": { "zh-CN" | "zh-TW" | "en" | "ja" | "ko": { "<elementId>": { "<textProp>": "..." } } } } (text props only; never override URLs).',
     ],
   })
 }
@@ -547,7 +548,8 @@ const COMPACT_CATALOG_SPEC_REFERENCE = `## 受控组件白名单（仅允许使�
 2. 结构完整性：顶层必须是 \`{ "root": "root", "elements": { ... } }\`；每个元素都必须有 \`type\`、\`props\`、\`children\`（叶子节点写 \`"children": []\`）；\`children\` 中引用的每个 key 必须在 \`elements\` 中存在。
 3. URL 安全：链接仅支持 \`https://\`、\`http://\`、\`mailto:\` 或站内短链 \`/slug\`；图片/音频 \`src\`/\`avatarUrl\`/\`coverUrl\`/\`logoUrl\`/\`audioUrl\` 仅支持 \`https://\`、\`http://\` 或 \`/\` 路径；严禁 \`javascript:\` / \`data:\`。
 4. 图标规范：仅使用 \`i-lucide-*\`（如 \`i-lucide-sparkles\`、\`i-lucide-book-open\`、\`i-lucide-zap\`、\`i-lucide-copy\`、\`i-lucide-code\`、\`i-lucide-globe\`、\`i-lucide-mail\`、\`i-lucide-rocket\`、\`i-lucide-arrow-up-right\`）或 \`i-simple-icons-*\`（如 \`i-simple-icons-github\`、\`i-simple-icons-x\`、\`i-simple-icons-youtube\`、\`i-simple-icons-bilibili\`、\`i-simple-icons-telegram\`、\`i-simple-icons-discord\`、\`i-simple-icons-spotify\`、\`i-simple-icons-applemusic\`）。
-5. 体积与层次：总元素数不超过 ${CARD_JSON_SPEC_MAX_ELEMENTS} 个（推荐 8~20 个）；根节点推荐 \`Stack\`（\`direction: "vertical", gap: "md"\`）。普通名片用 \`ProfileHeader\` + \`SocialBar\` + Bento 模块；Smart Link 媒体发行页用 \`MediaHero\` + \`ServiceList\`(\`ServiceRow\`) + 底部 \`Text (muted)\`，并可自由混搭 \`Callout\` / \`Metric\` / \`ActionButton\`。`
+5. 体积与层次：总元素数不超过 ${CARD_JSON_SPEC_MAX_ELEMENTS} 个（推荐 8~20 个）；根节点推荐 \`Stack\`（\`direction: "vertical", gap: "md"\`）。普通名片用 \`ProfileHeader\` + \`SocialBar\` + Bento 模块；Smart Link 媒体发行页用 \`MediaHero\` + \`ServiceList\`(\`ServiceRow\`) + 底部 \`Text (muted)\`，并可自由混搭 \`Callout\` / \`Metric\` / \`ActionButton\`。
+6. 多语言（0 Worker 额度）：内置高频文案（如 \`选择收听平台\` / \`Choose music service\`、\`Single\` / \`单曲\`、\`Album\` / \`专辑\`、\`Pre-save\` / \`预存\`、\`播放\` / \`Play\`、\`观看\` / \`Watch\`、\`下载\` / \`Download\`）会自动按访客语言翻译为 5 种语言（\`zh-CN\` / \`zh-TW\` / \`en\` / \`ja\` / \`ko\`）；如需自定义其他文本的多语言版本，可在顶层附加可选 \`"state": { "i18n": { "<locale>": { "<elementId>": { "<textProp>": "..." } } } }\`（仅支持文本字段覆写）。`
 
 const SPEC_SCHEMA_SKELETON = `{
   "root": "root",

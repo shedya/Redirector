@@ -6,12 +6,14 @@ import {
   validateCardJsonSpec,
   type CardJsonSpec,
 } from '~~/shared/json-render/card-catalog'
+import type { CardLocaleOverride } from '~~/shared/schemas/card'
 import {
   CARD_THEME_PALETTES,
   type CardThemeMeta,
 } from '~~/shared/utils/card-themes'
 import {
   PUBLIC_UI_STRINGS,
+  resolveLocalizedJsonSpec,
   type PublicLocale,
 } from '~~/shared/utils/i18n'
 import {
@@ -25,6 +27,7 @@ const props = withDefaults(defineProps<{
   theme: CardThemeMeta
   isDark?: boolean
   locale?: PublicLocale
+  i18nOverride?: CardLocaleOverride
   buttonRadius: string
   isCompact?: boolean
   accentColor?: string
@@ -34,6 +37,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   isDark: undefined,
   locale: 'zh-CN',
+  i18nOverride: undefined,
   isCompact: false,
   preview: false,
 })
@@ -56,6 +60,11 @@ onBeforeUnmount(() => {
 })
 
 const validated = computed(() => validateCardJsonSpec(props.spec))
+const localizedSpec = computed(() =>
+  validated.value.valid && validated.value.spec
+    ? resolveLocalizedJsonSpec(validated.value.spec, props.locale, props.i18nOverride)
+    : null,
+)
 
 const renderContext = computed<CardJsonRenderContext>(() => ({
   theme: props.theme,
@@ -156,13 +165,13 @@ const actionHandlers = {
     </div>
 
     <JSONUIProvider
-      v-if="validated.valid && validated.spec"
+      v-if="validated.valid && localizedSpec"
       :registry="registry"
-      :initial-state="validated.spec.state"
+      :initial-state="localizedSpec.state"
       :handlers="actionHandlers"
     >
       <Renderer
-        :spec="validated.spec"
+        :spec="localizedSpec"
         :registry="registry"
       />
     </JSONUIProvider>

@@ -24,6 +24,11 @@ export type PublicPhraseKey =
   | 'listen'
   | 'join'
   | 'visit'
+  | 'single'
+  | 'album'
+  | 'preSave'
+  | 'officialRelease'
+  | 'musicVideo'
   | 'copied'
   | 'playPreview'
   | 'pausePreview'
@@ -38,6 +43,11 @@ export const PUBLIC_UI_STRINGS: Record<PublicLocale, Record<PublicPhraseKey, str
     listen: '收听',
     join: '订阅',
     visit: '访问',
+    single: '单曲',
+    album: '专辑',
+    preSave: '预存',
+    officialRelease: '官方发行',
+    musicVideo: '音乐视频',
     copied: '已复制到剪贴板',
     playPreview: '播放试听',
     pausePreview: '暂停试听',
@@ -51,6 +61,11 @@ export const PUBLIC_UI_STRINGS: Record<PublicLocale, Record<PublicPhraseKey, str
     listen: '收聽',
     join: '訂閱',
     visit: '造訪',
+    single: '單曲',
+    album: '專輯',
+    preSave: '預存',
+    officialRelease: '官方發行',
+    musicVideo: '音樂影片',
     copied: '已複製到剪貼簿',
     playPreview: '播放試聽',
     pausePreview: '暫停試聽',
@@ -64,6 +79,11 @@ export const PUBLIC_UI_STRINGS: Record<PublicLocale, Record<PublicPhraseKey, str
     listen: 'Listen',
     join: 'Join',
     visit: 'Visit',
+    single: 'Single',
+    album: 'Album',
+    preSave: 'Pre-save',
+    officialRelease: 'Official Release',
+    musicVideo: 'Music Video',
     copied: 'Copied to clipboard',
     playPreview: 'Play preview',
     pausePreview: 'Pause preview',
@@ -77,6 +97,11 @@ export const PUBLIC_UI_STRINGS: Record<PublicLocale, Record<PublicPhraseKey, str
     listen: '聴く',
     join: '登録',
     visit: '開く',
+    single: 'シングル',
+    album: 'アルバム',
+    preSave: '事前予約',
+    officialRelease: '公式リリース',
+    musicVideo: 'ミュージックビデオ',
     copied: 'クリップボードにコピーしました',
     playPreview: '試聴を再生',
     pausePreview: '試聴を一時停止',
@@ -90,6 +115,11 @@ export const PUBLIC_UI_STRINGS: Record<PublicLocale, Record<PublicPhraseKey, str
     listen: '듣기',
     join: '구독',
     visit: '방문',
+    single: '싱글',
+    album: '앨범',
+    preSave: '사전 저장',
+    officialRelease: '공식 발매',
+    musicVideo: '뮤직비디오',
     copied: '클립보드에 복사되었습니다',
     playPreview: '미리듣기 재생',
     pausePreview: '미리듣기 일시정지',
@@ -144,6 +174,173 @@ const PHRASE_ALIASES: Record<string, PublicPhraseKey> = {
   visit: 'visit',
   開く: 'visit',
   방문: 'visit',
+  // single
+  单曲: 'single',
+  單曲: 'single',
+  single: 'single',
+  シングル: 'single',
+  싱글: 'single',
+  // album
+  专辑: 'album',
+  專輯: 'album',
+  album: 'album',
+  アルバム: 'album',
+  앨범: 'album',
+  // preSave
+  预存: 'preSave',
+  預存: 'preSave',
+  'pre-save': 'preSave',
+  presave: 'preSave',
+  事前予約: 'preSave',
+  '사전 저장': 'preSave',
+  // officialRelease
+  官方发行: 'officialRelease',
+  官方發行: 'officialRelease',
+  'official release': 'officialRelease',
+  公式リリース: 'officialRelease',
+  '공식 발매': 'officialRelease',
+  // musicVideo
+  音乐视频: 'musicVideo',
+  音樂影片: 'musicVideo',
+  'music video': 'musicVideo',
+  ミュージックビデオ: 'musicVideo',
+  뮤직비디오: 'musicVideo',
+}
+
+export type SpecI18nMap = Partial<Record<PublicLocale, Record<string, Record<string, string>>>>
+
+const SAFE_SPEC_I18N_PROPS = new Set([
+  'title',
+  'subtitle',
+  'badge',
+  'bio',
+  'actionText',
+  'description',
+  'label',
+  'hint',
+  'content',
+  'body',
+  'caption',
+  'value',
+])
+
+const AUTO_PHRASE_SPEC_PROPS: Record<string, readonly string[]> = {
+  MediaHero: ['subtitle', 'badge'],
+  ProfileHeader: ['subtitle', 'badge'],
+  ServiceRow: ['actionText', 'badge'],
+  LinkButton: ['badge'],
+}
+
+/**
+ * Extracts sanitized, text-only per-element translations from a json-render spec's `state.i18n`.
+ */
+export function extractSpecI18n(spec?: { state?: Record<string, unknown> } | null): SpecI18nMap {
+  const rawI18n = spec?.state?.i18n
+  if (!rawI18n || typeof rawI18n !== 'object' || Array.isArray(rawI18n)) {
+    return {}
+  }
+
+  const out: SpecI18nMap = {}
+  for (const locale of PUBLIC_LOCALES) {
+    const rawLocaleMap = (rawI18n as Record<string, unknown>)[locale]
+    if (!rawLocaleMap || typeof rawLocaleMap !== 'object' || Array.isArray(rawLocaleMap)) continue
+
+    const cleanElements: Record<string, Record<string, string>> = {}
+    for (const [elementId, rawElProps] of Object.entries(rawLocaleMap)) {
+      if (!rawElProps || typeof rawElProps !== 'object' || Array.isArray(rawElProps)) continue
+      const cleanProps: Record<string, string> = {}
+      for (const [propName, rawVal] of Object.entries(rawElProps)) {
+        if (!SAFE_SPEC_I18N_PROPS.has(propName)) continue
+        if (typeof rawVal !== 'string') continue
+        const trimmed = rawVal.trim()
+        if (trimmed) {
+          cleanProps[propName] = trimmed
+        }
+      }
+      if (Object.keys(cleanProps).length > 0) {
+        cleanElements[elementId] = cleanProps
+      }
+    }
+    if (Object.keys(cleanElements).length > 0) {
+      out[locale] = cleanElements
+    }
+  }
+  return out
+}
+
+/**
+ * Returns a localized clone of a json-render Spec using strict precedence:
+ * 1. `cardOverride` (on `MediaHero` / `ProfileHeader` for title/subtitle/badge/bio)
+ * 2. `spec.state.i18n[locale][elementId][prop]` (text-only whitelist; never overrides URLs)
+ * 3. Built-in phrase auto-translation (`translateKnownPublicPhrase`) on known UI copy
+ * 4. Original element prop value
+ */
+export function resolveLocalizedJsonSpec<
+  T extends {
+    root: string
+    elements: Record<string, { type?: string, props?: Record<string, unknown> }>
+    state?: Record<string, unknown>
+  },
+>(
+  spec: T,
+  locale: PublicLocale,
+  cardOverride?: { title?: string, subtitle?: string, bio?: string, badge?: string } | null,
+): T {
+  const specI18n = extractSpecI18n(spec)
+  const specOv = specI18n[locale] ?? {}
+  const nextElements = {} as Record<string, T['elements'][string]>
+
+  for (const [elementId, el] of Object.entries(spec.elements ?? {})) {
+    const origProps = el.props && typeof el.props === 'object' ? el.props : {}
+    const nextProps: Record<string, unknown> = { ...origProps }
+    const overriddenProps = new Set<string>()
+    const elOv = specOv[elementId]
+
+    // 1. Admin card-level overrides for hero/profile headers
+    if (cardOverride && (el.type === 'MediaHero' || el.type === 'ProfileHeader')) {
+      const heroFields = el.type === 'ProfileHeader'
+        ? (['title', 'subtitle', 'badge', 'bio'] as const)
+        : (['title', 'subtitle', 'badge'] as const)
+      for (const field of heroFields) {
+        const val = cardOverride[field]?.trim()
+        if (val) {
+          nextProps[field] = val
+          overriddenProps.add(field)
+        }
+      }
+    }
+
+    // 2. Embedded spec.state.i18n overrides (safe text props only)
+    if (elOv) {
+      for (const [propName, ovVal] of Object.entries(elOv)) {
+        if (!SAFE_SPEC_I18N_PROPS.has(propName) || overriddenProps.has(propName)) continue
+        nextProps[propName] = ovVal
+        overriddenProps.add(propName)
+      }
+    }
+
+    // 3. Built-in phrase auto-translation when no explicit override was set
+    const autoProps = el.type ? AUTO_PHRASE_SPEC_PROPS[el.type] : undefined
+    if (autoProps) {
+      for (const propName of autoProps) {
+        if (overriddenProps.has(propName)) continue
+        const raw = nextProps[propName]
+        if (typeof raw === 'string' && raw.trim()) {
+          nextProps[propName] = translateKnownPublicPhrase(raw, locale)
+        }
+      }
+    }
+
+    nextElements[elementId] = {
+      ...el,
+      props: nextProps,
+    } as T['elements'][string]
+  }
+
+  return {
+    ...spec,
+    elements: nextElements,
+  }
 }
 
 /**

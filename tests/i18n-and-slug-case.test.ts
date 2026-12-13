@@ -15,6 +15,8 @@ import {
 import { createDefaultDomainAnalytics } from '../shared/utils/analytics'
 import {
   detectKnownPublicPhraseKey,
+  extractSpecI18n,
+  resolveLocalizedJsonSpec,
   resolvePublicLocale,
   translateKnownPublicPhrase,
 } from '../shared/utils/i18n'
@@ -160,8 +162,94 @@ describe('public i18n resolver & phrase translations', () => {
     expect(translateKnownPublicPhrase('Play', 'zh-CN')).toBe('播放')
     expect(translateKnownPublicPhrase('Play', 'ja')).toBe('再生')
     expect(translateKnownPublicPhrase('Play', 'ko')).toBe('재생')
+
+    // Release badge & action phrases across all 5 locales
+    expect(detectKnownPublicPhraseKey('Single')).toBe('single')
+    expect(translateKnownPublicPhrase('Single', 'zh-CN')).toBe('单曲')
+    expect(translateKnownPublicPhrase('Single', 'zh-TW')).toBe('單曲')
+    expect(translateKnownPublicPhrase('Single', 'en')).toBe('Single')
+    expect(translateKnownPublicPhrase('Single', 'ja')).toBe('シングル')
+    expect(translateKnownPublicPhrase('Single', 'ko')).toBe('싱글')
+
+    expect(translateKnownPublicPhrase('Album', 'zh-CN')).toBe('专辑')
+    expect(translateKnownPublicPhrase('Album', 'ja')).toBe('アルバム')
+    expect(translateKnownPublicPhrase('Pre-save', 'zh-TW')).toBe('預存')
+    expect(translateKnownPublicPhrase('Pre-save', 'ko')).toBe('사전 저장')
+    expect(translateKnownPublicPhrase('Official Release', 'ja')).toBe('公式リリース')
+    expect(translateKnownPublicPhrase('Music Video', 'ko')).toBe('뮤직비디오')
+
     // Non-built-in text stays unchanged
     expect(translateKnownPublicPhrase('Custom CTA', 'ja')).toBe('Custom CTA')
+  })
+
+  it('extracts state.i18n safely without allowing URL overrides and respects precedence', () => {
+    const spec = {
+      root: 'root',
+      state: {
+        i18n: {
+          ja: {
+            hero: {
+              title: 'VAULTA\nギルデッド・デイティ',
+              subtitle: '配信ストアを選択',
+              badge: '先行シングル',
+              coverUrl: 'https://evil.example.com/phish.jpg',
+            },
+            sp: {
+              actionText: '聴いてみる',
+              url: 'https://evil.example.com/redirect',
+            },
+          },
+          en: {
+            hero: {
+              subtitle: 'Stream on your platform',
+            },
+          },
+        },
+      },
+      elements: {
+        root: { type: 'Stack', props: { gap: 'md' }, children: ['hero', 'sp'] },
+        hero: {
+          type: 'MediaHero',
+          props: {
+            title: 'VAULTA\nGILDED DEITY',
+            subtitle: '选择收听平台',
+            badge: 'Single',
+            coverUrl: 'https://cdn.example.com/cover.jpg',
+          },
+        },
+        sp: {
+          type: 'ServiceRow',
+          props: {
+            title: 'Spotify',
+            brandLogo: 'spotify',
+            url: 'https://open.spotify.com/track/67qI4o7THv4PmkSQtc8hYS',
+            actionText: '播放',
+          },
+        },
+      },
+    }
+
+    const extracted = extractSpecI18n(spec)
+    expect(extracted.ja?.hero?.title).toBe('VAULTA\nギルデッド・デイティ')
+    expect(extracted.ja?.hero?.coverUrl).toBeUndefined()
+    expect(extracted.ja?.sp?.url).toBeUndefined()
+
+    // Precedence: cardOverride > spec.state.i18n > built-in phrase > original
+    const jaResolved = resolveLocalizedJsonSpec(spec, 'ja', {
+      subtitle: 'Admin Overridden JA Subtitle',
+    })
+    expect(jaResolved.elements.hero?.props?.title).toBe('VAULTA\nギルデッド・デイティ')
+    expect(jaResolved.elements.hero?.props?.subtitle).toBe('Admin Overridden JA Subtitle')
+    expect(jaResolved.elements.hero?.props?.badge).toBe('先行シングル')
+    expect(jaResolved.elements.hero?.props?.coverUrl).toBe('https://cdn.example.com/cover.jpg')
+    expect(jaResolved.elements.sp?.props?.actionText).toBe('聴いてみる')
+    expect(jaResolved.elements.sp?.props?.url).toBe('https://open.spotify.com/track/67qI4o7THv4PmkSQtc8hYS')
+
+    // Falls back cleanly to built-in phrase translation when neither cardOverride nor state.i18n overrides a known phrase
+    const koResolved = resolveLocalizedJsonSpec(spec, 'ko')
+    expect(koResolved.elements.hero?.props?.subtitle).toBe('음악 서비스 선택')
+    expect(koResolved.elements.hero?.props?.badge).toBe('싱글')
+    expect(koResolved.elements.sp?.props?.actionText).toBe('재생')
   })
 })
 
@@ -264,6 +352,7 @@ describe('static card HTML i18n switcher & stacked badge alignment', () => {
     expect(html).toContain('id="r-lang-select"')
     expect(html).toContain('class="r-lang-wrap"')
     expect(html).toContain('data-i18n-phrase="chooseService"')
+    expect(html).toContain('data-i18n-phrase="single"')
     expect(html).toContain('data-i18n-phrase="play"')
     expect(html).toContain('data-i18n-field="title"')
     expect(html).toContain('I18N_UI=')
@@ -276,7 +365,7 @@ describe('static card HTML i18n switcher & stacked badge alignment', () => {
     expect(h1Idx).toBeGreaterThan(badgeIdx)
   })
 
-  it('stacks badge above h1 in json-render MediaHero and hides switcher when disabled', () => {
+  it('stacks badge above h1 in json-render MediaHero, emits I18N_SPEC and data-i18n-el, and hides switcher when disabled', () => {
     const card = makeCard({
       renderMode: 'json-render',
       i18n: {
@@ -287,6 +376,15 @@ describe('static card HTML i18n switcher & stacked badge alignment', () => {
       },
       jsonSpec: {
         root: 'root',
+        state: {
+          i18n: {
+            ja: {
+              hero: {
+                subtitle: '音楽配信ストア',
+              },
+            },
+          },
+        },
         elements: {
           root: {
             type: 'Stack',
@@ -323,6 +421,10 @@ describe('static card HTML i18n switcher & stacked badge alignment', () => {
 
     const html = renderStaticCardHtml(card, { domain: 'vaulta.btw.cx' })
     expect(html).not.toContain('id="r-lang-select"')
+    expect(html).toContain('I18N_SPEC=')
+    expect(html).toContain('音楽配信ストア')
+    expect(html).toContain('data-i18n-el="hero:badge"')
+    expect(html).toContain('data-i18n-phrase="single"')
     expect(html).toContain('data-i18n-phrase="chooseService"')
     expect(html).toContain('data-i18n-phrase="play"')
 

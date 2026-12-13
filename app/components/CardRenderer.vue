@@ -71,7 +71,11 @@ const displaySubtitle = computed(() => {
   return props.card.subtitle ? translateKnownPublicPhrase(props.card.subtitle, activeLocale.value) : ''
 })
 const displayBio = computed(() => activeOverride.value?.bio?.trim() || props.card.bio || '')
-const displayBadge = computed(() => activeOverride.value?.badge?.trim() || props.card.badge || '')
+const displayBadge = computed(() => {
+  const custom = activeOverride.value?.badge?.trim()
+  if (custom) return custom
+  return props.card.badge ? translateKnownPublicPhrase(props.card.badge, activeLocale.value) : ''
+})
 const displayFooterText = computed(() => activeOverride.value?.footerText?.trim() || props.card.footerText || '')
 
 watch(
@@ -914,6 +918,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
             :theme="theme"
             :is-dark="isDarkPreset"
             :locale="activeLocale"
+            :i18n-override="activeOverride"
             :button-radius="buttonRadius"
             :is-compact="isCompact"
             :accent-color="card.theme?.accentColor"

@@ -55,10 +55,25 @@ Only use components from this exact whitelist. Unknown component names or raw HT
 
 All built-in wordmarks render as inline light/dark-adaptive SVGs with zero external requests:
 
-- Streaming & Media: `apple-music`, `itunes-store`, `spotify`, `youtube`, `youtube-music`, `tidal`, `deezer`, `soundcloud`, `netease-music`, `qq-music`, `bilibili`
+- Streaming & Media: `apple-music`, `itunes-store`, `spotify`, `youtube`, `youtube-music`, `tidal`, `amazon-music`, `deezer`, `soundcloud`, `netease-music`, `qq-music`, `bilibili`
 - General & Engagement: `listen`, `newsletter`
 
 If a platform is not listed above, pass a custom `logoUrl` (highest priority) or omit `brandLogo` and set `icon` + `title`.
+
+## Multi-Language (`state.i18n`, Zero Worker Quota)
+
+Built-in Smart Link phrases (`选择收听平台` / `Choose music service`, `Single` / `单曲`, `Album` / `专辑`, `Pre-save` / `预存`, `Official Release`, `Music Video`, `播放` / `Play`, `观看` / `Watch`, `下载` / `Download`, `Listen`, `Join`) automatically adapt to the visitor's browser language across `zh-CN`, `zh-TW`, `en`, `ja`, and `ko`.
+
+To provide custom localized copy for any element, add an optional top-level `state.i18n` map keyed by locale and element ID (safe text props only; never override URLs):
+
+```json
+"state": {
+  "i18n": {
+    "en": { "<element-id>": { "title": "<English Title>", "subtitle": "<English Subtitle>" } },
+    "ja": { "<element-id>": { "title": "<Japanese Title>", "subtitle": "<Japanese Subtitle>" } }
+  }
+}
+```
 
 ## Allowed Client Actions (Zero Worker Quota)
 
@@ -81,7 +96,7 @@ Always verify these constraints before responding:
    - NEVER emit `javascript:`, `data:`, or `vbscript:`.
 6. **Verified bundled icons**: Prefer locally bundled icons so SSG pages make zero external icon CDN requests:
    - Lucide: `i-lucide-arrow-up-right`, `i-lucide-globe`, `i-lucide-book-open`, `i-lucide-shopping-bag`, `i-lucide-play-circle`, `i-lucide-mail`, `i-lucide-sparkles`, `i-lucide-download`, `i-lucide-calendar`, `i-lucide-code`, `i-lucide-zap`, `i-lucide-copy`, `i-lucide-rocket`, `i-lucide-layout-grid`, `i-lucide-terminal`, `i-lucide-disc-3`, `i-lucide-music`, `i-lucide-headphones`.
-   - Simple Icons: `i-simple-icons-github`, `i-simple-icons-x`, `i-simple-icons-youtube`, `i-simple-icons-bilibili`, `i-simple-icons-telegram`, `i-simple-icons-discord`, `i-simple-icons-instagram`, `i-simple-icons-tiktok`, `i-simple-icons-linkedin`, `i-simple-icons-wechat`, `i-simple-icons-spotify`, `i-simple-icons-applemusic`, `i-simple-icons-youtubemusic`, `i-simple-icons-tidal`, `i-simple-icons-deezer`, `i-simple-icons-soundcloud`.
+   - Simple Icons: `i-simple-icons-github`, `i-simple-icons-x`, `i-simple-icons-youtube`, `i-simple-icons-bilibili`, `i-simple-icons-telegram`, `i-simple-icons-discord`, `i-simple-icons-instagram`, `i-simple-icons-tiktok`, `i-simple-icons-linkedin`, `i-simple-icons-wechat`, `i-simple-icons-spotify`, `i-simple-icons-applemusic`, `i-simple-icons-youtubemusic`, `i-simple-icons-tidal`, `i-simple-icons-amazonmusic`, `i-simple-icons-deezer`, `i-simple-icons-soundcloud`.
 7. **Placement rules**: `on`, `visible`, `repeat`, and `watch` belong on the element object, NEVER inside `props`.
 
 ## Structural Skeleton

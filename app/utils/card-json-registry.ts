@@ -613,6 +613,9 @@ export function createCardJsonRegistry() {
         const localizedSubtitle = props.subtitle
           ? translateKnownPublicPhrase(props.subtitle, ctx.locale)
           : null
+        const localizedBadge = props.badge
+          ? translateKnownPublicPhrase(props.badge, ctx.locale)
+          : null
 
         return h('header', {
           class: ['flex w-full flex-col', isLeft ? 'items-start text-left' : 'items-center text-center'],
@@ -625,10 +628,10 @@ export function createCardJsonRegistry() {
             audioTitle: props.audioTitle ?? undefined,
           }),
           h('div', { class: ['mt-4 flex w-full flex-col px-1', isLeft ? 'items-start' : 'items-center'] }, [
-            props.badge
+            localizedBadge
               ? h('span', {
                   class: ['rc-badge mb-1.5 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold', ctx.theme.badgeClass],
-                }, props.badge)
+                }, localizedBadge)
               : null,
             h('h1', {
               class: ['redirector-title whitespace-pre-line text-[20px] font-extrabold leading-snug tracking-tight', ctx.theme.titleClass],

@@ -12,6 +12,8 @@ import {
   PUBLIC_LOCALE_META,
   PUBLIC_UI_STRINGS,
   detectKnownPublicPhraseKey,
+  extractSpecI18n,
+  type SpecI18nMap,
 } from './i18n'
 import {
   CARD_AVATAR_RADIUS_PX,
@@ -201,6 +203,7 @@ function buildCardRuntimeScript(params: {
   enableAnalytics: boolean
   hasAudioPreview?: boolean
   i18n?: CardI18nConfig
+  specI18n?: SpecI18nMap
 }): string {
   const hasPostHog = params.enableAnalytics
     && Boolean(params.analytics.posthog.apiKey && isSafeAnalyticsHttpUrl(params.analytics.posthog.apiHost))
@@ -219,6 +222,7 @@ function buildCardRuntimeScript(params: {
       defaultLocale: i18n.defaultLocale,
       translations: i18n.translations ?? {},
     })};`,
+    `var I18N_SPEC=${safeInlineJson(params.specI18n ?? {})};`,
     'var curLocale=I18N_CFG.defaultLocale||"zh-CN";',
     'function normLoc(tags,fb){var arr=Array.isArray(tags)?tags:(tags?[tags]:[]);for(var i=0;i<arr.length;i++){var t=String(arr[i]||"").trim().toLowerCase().replace(/_/g,"-");if(!t)continue;if(t==="zh-tw"||t==="zh-hk"||t==="zh-mo"||t.indexOf("zh-hant")===0)return "zh-TW";if(t==="zh"||t==="zh-cn"||t==="zh-sg"||t.indexOf("zh-hans")===0||t.indexOf("zh-")===0)return "zh-CN";if(t==="ja"||t.indexOf("ja-")===0)return "ja";if(t==="ko"||t.indexOf("ko-")===0)return "ko";if(t==="en"||t.indexOf("en-")===0)return "en";}return fb||"zh-CN";}',
     'function getUi(k){return (I18N_UI[curLocale]&&I18N_UI[curLocale][k])||(I18N_UI["zh-CN"]&&I18N_UI["zh-CN"][k])||"";}',
@@ -229,9 +233,17 @@ function buildCardRuntimeScript(params: {
     '  if(persist){try{localStorage.setItem("__redirector_card_locale",loc);}catch(e){}}',
     '  var sel=document.getElementById("r-lang-select");if(sel&&sel.value!==loc)sel.value=loc;',
     '  var ov=(I18N_CFG.translations&&I18N_CFG.translations[loc])||{};',
-    '  document.querySelectorAll("[data-i18n-phrase]").forEach(function(el){if(el.getAttribute("data-i18n-orig")===null)el.setAttribute("data-i18n-orig",el.textContent||"");var pk=el.getAttribute("data-i18n-phrase");var tr=getUi(pk);if(tr)el.textContent=tr;});',
-    '  document.querySelectorAll("[data-i18n-field]").forEach(function(el){if(el.getAttribute("data-i18n-orig")===null)el.setAttribute("data-i18n-orig",el.textContent||"");var fk=el.getAttribute("data-i18n-field");var v=ov&&typeof ov[fk]==="string"&&ov[fk].trim()?ov[fk].trim():null;if(v){el.textContent=v;}else{var pk=el.getAttribute("data-i18n-phrase");el.textContent=(pk&&getUi(pk))||el.getAttribute("data-i18n-orig")||"";}});',
-    '  document.querySelectorAll("[data-i18n-link]").forEach(function(el){if(el.getAttribute("data-i18n-orig")===null)el.setAttribute("data-i18n-orig",el.textContent||"");var spec=el.getAttribute("data-i18n-link")||"";var idx=spec.lastIndexOf(":");if(idx<1)return;var lid=spec.slice(0,idx),prop=spec.slice(idx+1);var lov=ov&&ov.links&&ov.links[lid];var v=lov&&typeof lov[prop]==="string"&&lov[prop].trim()?lov[prop].trim():null;if(v){el.textContent=v;}else{var pk=el.getAttribute("data-i18n-phrase");el.textContent=(pk&&getUi(pk))||el.getAttribute("data-i18n-orig")||"";}});',
+    '  var specOv=(I18N_SPEC&&I18N_SPEC[loc])||{};',
+    '  document.querySelectorAll("[data-i18n-phrase],[data-i18n-field],[data-i18n-link],[data-i18n-el]").forEach(function(el){',
+    '    if(el.getAttribute("data-i18n-orig")===null)el.setAttribute("data-i18n-orig",el.textContent||"");',
+    '    var next=null;',
+    '    var fk=el.getAttribute("data-i18n-field");',
+    '    if(fk&&ov&&typeof ov[fk]==="string"&&ov[fk].trim())next=ov[fk].trim();',
+    '    if(next===null){var ls=el.getAttribute("data-i18n-link")||"";var li=ls.lastIndexOf(":");if(li>0){var lid=ls.slice(0,li),lp=ls.slice(li+1);var lov=ov&&ov.links&&ov.links[lid];if(lov&&typeof lov[lp]==="string"&&lov[lp].trim())next=lov[lp].trim();}}',
+    '    if(next===null){var es=el.getAttribute("data-i18n-el")||"";var ei=es.lastIndexOf(":");if(ei>0){var eid=es.slice(0,ei),ep=es.slice(ei+1);var eov=specOv&&specOv[eid];if(eov&&typeof eov[ep]==="string"&&eov[ep].trim())next=eov[ep].trim();}}',
+    '    if(next===null){var pk=el.getAttribute("data-i18n-phrase");if(pk)next=getUi(pk)||null;}',
+    '    el.textContent=next!==null?next:(el.getAttribute("data-i18n-orig")||"");',
+    '  });',
     '}',
     '(function initLang(){var saved=null;try{saved=localStorage.getItem("__redirector_card_locale");}catch(e){}var next=(saved&&I18N_UI[saved])?saved:(I18N_CFG.autoDetect?normLoc((navigator.languages&&navigator.languages.length)?navigator.languages:navigator.language,I18N_CFG.defaultLocale):I18N_CFG.defaultLocale);applyLocale(next,false);var sel=document.getElementById("r-lang-select");if(sel){sel.addEventListener("change",function(){applyLocale(sel.value,true);});}})();',
   ]
@@ -333,6 +345,22 @@ function renderJsonRenderTree(
     visited.delete(id)
 
     const str = (key: string) => (typeof props[key] === 'string' ? (props[key] as string).trim() : '')
+    const i18nAttrs = (
+      elId: string,
+      prop: string,
+      rawText: string,
+      opts?: { autoPhrase?: boolean, field?: string },
+    ) => {
+      const attrs: string[] = [`data-i18n-el="${escapeHtml(`${elId}:${prop}`)}"`]
+      if (opts?.field) {
+        attrs.push(`data-i18n-field="${escapeHtml(opts.field)}"`)
+      }
+      if (opts?.autoPhrase) {
+        const pk = detectKnownPublicPhraseKey(rawText)
+        if (pk) attrs.push(`data-i18n-phrase="${pk}"`)
+      }
+      return ` ${attrs.join(' ')}`
+    }
 
     switch (el.type) {
       case 'Stack': {
@@ -359,7 +387,7 @@ function renderJsonRenderTree(
         const padMap: Record<string, string> = { sm: '12px', md: '16px', lg: '20px' }
         const pad = padMap[String(props.padding || 'md')] || '16px'
         const header = (title || subtitle)
-          ? `<div class="jr-sec-hd">${title ? `<div class="jr-sec-title">${escapeHtml(title)}</div>` : ''}${subtitle ? `<div class="jr-sec-sub">${escapeHtml(subtitle)}</div>` : ''}</div>`
+          ? `<div class="jr-sec-hd">${title ? `<div class="jr-sec-title"${i18nAttrs(id, 'title', title)}>${escapeHtml(title)}</div>` : ''}${subtitle ? `<div class="jr-sec-sub"${i18nAttrs(id, 'subtitle', subtitle)}>${escapeHtml(subtitle)}</div>` : ''}</div>`
           : ''
         return `<section class="jr-section jr-sec-${variant}" style="padding:${pad};border-radius:${radius}">${header}${childrenHtml}</section>`
       }
@@ -377,9 +405,9 @@ function renderJsonRenderTree(
         return `<header class="profile${left ? ' profile-left' : ''}">
           ${avatarHtml}
           <div class="profile-meta">
-            <div class="title-row"><h1 class="redirector-title">${escapeHtml(title)}</h1>${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}</div>
-            ${subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(subtitle)}</p>` : ''}
-            ${bio ? `<p class="bio redirector-bio">${escapeHtml(bio)}</p>` : ''}
+            <div class="title-row"><h1 class="redirector-title"${i18nAttrs(id, 'title', title, { field: 'title' })}>${escapeHtml(title)}</h1>${badge ? `<span class="badge"${i18nAttrs(id, 'badge', badge, { autoPhrase: true, field: 'badge' })}>${escapeHtml(badge)}</span>` : ''}</div>
+            ${subtitle ? `<p class="subtitle redirector-subtitle"${i18nAttrs(id, 'subtitle', subtitle, { autoPhrase: true, field: 'subtitle' })}>${escapeHtml(subtitle)}</p>` : ''}
+            ${bio ? `<p class="bio redirector-bio"${i18nAttrs(id, 'bio', bio, { field: 'bio' })}>${escapeHtml(bio)}</p>` : ''}
           </div>
         </header>`
       }
@@ -408,8 +436,8 @@ function renderJsonRenderTree(
         return `<a class="link-btn redirector-link${highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
           <span class="link-icon">${renderInlineIconSvg(str('icon'), 18)}</span>
           <span class="link-body">
-            <span class="link-title">${escapeHtml(title)}${badge ? `<span class="link-badge">${escapeHtml(badge)}</span>` : ''}</span>
-            ${subtitle ? `<span class="link-sub">${escapeHtml(subtitle)}</span>` : ''}
+            <span class="link-title"><span${i18nAttrs(id, 'title', title)}>${escapeHtml(title)}</span>${badge ? `<span class="link-badge"${i18nAttrs(id, 'badge', badge, { autoPhrase: true })}>${escapeHtml(badge)}</span>` : ''}</span>
+            ${subtitle ? `<span class="link-sub"${i18nAttrs(id, 'subtitle', subtitle)}>${escapeHtml(subtitle)}</span>` : ''}
           </span>
           <span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 15)}</span>
         </a>`
@@ -425,10 +453,10 @@ function renderJsonRenderTree(
         return `<a class="jr-tile redirector-link${accent ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
           <div class="jr-tile-top">
             <span class="link-icon">${renderInlineIconSvg(str('icon'), 16)}</span>
-            ${badge ? `<span class="link-badge">${escapeHtml(badge)}</span>` : `<span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 14)}</span>`}
+            ${badge ? `<span class="link-badge"${i18nAttrs(id, 'badge', badge, { autoPhrase: true })}>${escapeHtml(badge)}</span>` : `<span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 14)}</span>`}
           </div>
-          <div class="jr-tile-title">${escapeHtml(title)}</div>
-          ${desc ? `<div class="jr-tile-desc">${escapeHtml(desc)}</div>` : ''}
+          <div class="jr-tile-title"${i18nAttrs(id, 'title', title)}>${escapeHtml(title)}</div>
+          ${desc ? `<div class="jr-tile-desc"${i18nAttrs(id, 'description', desc)}>${escapeHtml(desc)}</div>` : ''}
         </a>`
       }
 
@@ -437,9 +465,9 @@ function renderJsonRenderTree(
         const value = str('value')
         const hint = str('hint')
         return `<div class="jr-metric" style="border-radius:${radius}">
-          <div class="jr-metric-label">${str('icon') ? `<span class="jr-metric-ic">${renderInlineIconSvg(str('icon'), 13)}</span>` : ''}${escapeHtml(label)}</div>
-          <div class="jr-metric-val">${escapeHtml(value)}</div>
-          ${hint ? `<div class="jr-metric-hint">${escapeHtml(hint)}</div>` : ''}
+          <div class="jr-metric-label">${str('icon') ? `<span class="jr-metric-ic">${renderInlineIconSvg(str('icon'), 13)}</span>` : ''}<span${i18nAttrs(id, 'label', label)}>${escapeHtml(label)}</span></div>
+          <div class="jr-metric-val"${i18nAttrs(id, 'value', value)}>${escapeHtml(value)}</div>
+          ${hint ? `<div class="jr-metric-hint"${i18nAttrs(id, 'hint', hint)}>${escapeHtml(hint)}</div>` : ''}
         </div>`
       }
 
@@ -450,8 +478,8 @@ function renderJsonRenderTree(
         return `<div class="jr-callout jr-tone-${tone}" style="border-radius:${radius}">
           <div class="jr-callout-ic">${renderInlineIconSvg(str('icon') || 'sparkles', 16)}</div>
           <div class="jr-callout-body">
-            <div class="jr-callout-title">${escapeHtml(title)}</div>
-            ${body ? `<div class="jr-callout-text">${escapeHtml(body)}</div>` : ''}
+            <div class="jr-callout-title"${i18nAttrs(id, 'title', title)}>${escapeHtml(title)}</div>
+            ${body ? `<div class="jr-callout-text"${i18nAttrs(id, 'body', body)}>${escapeHtml(body)}</div>` : ''}
           </div>
         </div>`
       }
@@ -460,7 +488,7 @@ function renderJsonRenderTree(
         const content = str('content')
         const variant = ['heading', 'subheading', 'body', 'muted'].includes(str('variant')) ? str('variant') : 'body'
         const align = ['left', 'center', 'right'].includes(str('align')) ? str('align') : 'left'
-        return `<p class="jr-text jr-text-${variant}" style="text-align:${align}">${escapeHtml(content)}</p>`
+        return `<p class="jr-text jr-text-${variant}" style="text-align:${align}"${i18nAttrs(id, 'content', content)}>${escapeHtml(content)}</p>`
       }
 
       case 'BadgeGroup': {
@@ -492,7 +520,7 @@ function renderJsonRenderTree(
       case 'Divider': {
         const label = str('label')
         if (!label) return '<hr class="jr-divider">'
-        return `<div class="jr-divider-labeled"><span>${escapeHtml(label)}</span></div>`
+        return `<div class="jr-divider-labeled"><span${i18nAttrs(id, 'label', label)}>${escapeHtml(label)}</span></div>`
       }
 
       case 'ActionButton': {
@@ -513,14 +541,13 @@ function renderJsonRenderTree(
         }
         return `<button type="button" class="jr-action jr-action-${variant}" style="border-radius:${radius}" ${attrs}>
           <span class="link-icon">${renderInlineIconSvg(str('icon') || 'copy', 16)}</span>
-          <span class="link-body"><span class="link-title">${escapeHtml(label)}</span>${hint ? `<span class="link-sub">${escapeHtml(hint)}</span>` : ''}</span>
+          <span class="link-body"><span class="link-title"${i18nAttrs(id, 'label', label)}>${escapeHtml(label)}</span>${hint ? `<span class="link-sub"${i18nAttrs(id, 'hint', hint)}>${escapeHtml(hint)}</span>` : ''}</span>
         </button>`
       }
 
       case 'MediaHero': {
         const title = str('title') || 'Media Release'
         const subtitle = str('subtitle')
-        const subtitlePhraseKey = detectKnownPublicPhraseKey(subtitle)
         const badge = str('badge')
         const coverSrc = sanitizeCardImageUrl(props.coverUrl)
         const heroAudioUrl = sanitizeCardImageUrl(props.audioUrl)
@@ -549,9 +576,9 @@ function renderJsonRenderTree(
         return `<header class="jr-media-hero${left ? ' is-left' : ''}">
           <div class="sl-cover redirector-avatar"${heroAudioUrl ? ' data-r-audio-box="1"' : ''}>${coverImg}${audioHtml}</div>
           <div class="sl-head${left ? ' is-left' : ''}">
-            ${badge ? `<span class="badge sl-badge" data-i18n-field="badge">${escapeHtml(badge)}</span>` : ''}
-            <h1 class="redirector-title" data-i18n-field="title">${escapeHtml(title)}</h1>
-            ${subtitle ? `<p class="subtitle redirector-subtitle" data-i18n-field="subtitle"${subtitlePhraseKey ? ` data-i18n-phrase="${subtitlePhraseKey}"` : ''}>${escapeHtml(subtitle)}</p>` : ''}
+            ${badge ? `<span class="badge sl-badge"${i18nAttrs(id, 'badge', badge, { autoPhrase: true, field: 'badge' })}>${escapeHtml(badge)}</span>` : ''}
+            <h1 class="redirector-title"${i18nAttrs(id, 'title', title, { field: 'title' })}>${escapeHtml(title)}</h1>
+            ${subtitle ? `<p class="subtitle redirector-subtitle"${i18nAttrs(id, 'subtitle', subtitle, { autoPhrase: true, field: 'subtitle' })}>${escapeHtml(subtitle)}</p>` : ''}
           </div>
         </header>`
       }
@@ -560,7 +587,7 @@ function renderJsonRenderTree(
         const title = str('title')
         const variant = props.variant === 'plain' ? 'plain' : props.variant === 'glass' ? 'glass' : 'card'
         return `<section class="jr-service-list jr-sl-${variant}">
-          ${title ? `<div class="jr-sl-hd">${escapeHtml(title)}</div>` : ''}
+          ${title ? `<div class="jr-sl-hd"${i18nAttrs(id, 'title', title)}>${escapeHtml(title)}</div>` : ''}
           <nav class="sl-list" aria-label="${escapeHtml(title || 'Services')}">${childrenHtml}</nav>
         </section>`
       }
@@ -581,19 +608,18 @@ function renderJsonRenderTree(
           || getBrandLogoEntry(brandLogoId)?.defaultActionText
           || findBrandIconMeta(iconName)?.defaultActionText
           || '播放'
-        const ctaPhraseKey = detectKnownPublicPhraseKey(ctaLabel)
         const leftHtml = logoSrc
-          ? `<img class="sl-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(title)}" loading="lazy">${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}`
+          ? `<img class="sl-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(title)}" loading="lazy">${badge ? `<span class="badge"${i18nAttrs(id, 'badge', badge, { autoPhrase: true })}>${escapeHtml(badge)}</span>` : ''}`
           : brandLogoSvg
-            ? `<span class="sl-brand-wrap"><span class="sl-brand-svg">${brandLogoSvg}</span>${subtitle ? `<span class="sl-sub">${escapeHtml(subtitle)}</span>` : ''}</span>${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}`
+            ? `<span class="sl-brand-wrap"><span class="sl-brand-svg">${brandLogoSvg}</span>${subtitle ? `<span class="sl-sub"${i18nAttrs(id, 'subtitle', subtitle)}>${escapeHtml(subtitle)}</span>` : ''}</span>${badge ? `<span class="badge"${i18nAttrs(id, 'badge', badge, { autoPhrase: true })}>${escapeHtml(badge)}</span>` : ''}`
             : `<span class="sl-icon"${brandColor ? ` style="color:${brandColor}"` : ''}>${renderInlineIconSvg(iconName || 'music', 24)}</span>
             <span class="sl-meta">
-              <span class="sl-name">${escapeHtml(title)}${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}</span>
-              ${subtitle ? `<span class="sl-sub">${escapeHtml(subtitle)}</span>` : ''}
+              <span class="sl-name"><span${i18nAttrs(id, 'title', title)}>${escapeHtml(title)}</span>${badge ? `<span class="badge"${i18nAttrs(id, 'badge', badge, { autoPhrase: true })}>${escapeHtml(badge)}</span>` : ''}</span>
+              ${subtitle ? `<span class="sl-sub"${i18nAttrs(id, 'subtitle', subtitle)}>${escapeHtml(subtitle)}</span>` : ''}
             </span>`
         return `<a class="sl-row redirector-link" href="${escapeHtml(href)}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
           <span class="sl-left">${leftHtml}</span>
-          <span class="sl-cta${highlight ? ' is-hl' : ''}" style="border-radius:${slCtaRadius}"${ctaPhraseKey ? ` data-i18n-phrase="${ctaPhraseKey}"` : ''}>${escapeHtml(ctaLabel)}</span>
+          <span class="sl-cta${highlight ? ' is-hl' : ''}" style="border-radius:${slCtaRadius}"${i18nAttrs(id, 'actionText', ctaLabel, { autoPhrase: true })}>${escapeHtml(ctaLabel)}</span>
         </a>`
       }
 
@@ -760,6 +786,7 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
 
   const i18nConfig = resolveCardI18n(card.i18n)
   const cardSubtitlePhraseKey = detectKnownPublicPhraseKey(card.subtitle)
+  const cardBadgePhraseKey = detectKnownPublicPhraseKey(card.badge)
 
   const footerHtml = card.footerText?.trim()
     ? `<footer class="card-footer${isSmartLink ? ' sl-footer' : ''} redirector-footer" data-i18n-field="footerText">${escapeHtml(card.footerText.trim())}</footer>`
@@ -829,7 +856,7 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     mainShellHtml = `<main class="shell sl-shell redirector-card-shell">
   <div class="sl-cover redirector-avatar">${coverImgHtml}${audioOverlayHtml}</div>
   <header class="sl-head${isLeftAlign ? ' is-left' : ''}">
-    ${card.badge ? `<span class="badge sl-badge" data-i18n-field="badge">${escapeHtml(card.badge)}</span>` : ''}
+    ${card.badge ? `<span class="badge sl-badge" data-i18n-field="badge"${cardBadgePhraseKey ? ` data-i18n-phrase="${cardBadgePhraseKey}"` : ''}>${escapeHtml(card.badge)}</span>` : ''}
     <h1 class="redirector-title" data-i18n-field="title">${escapeHtml(card.title)}</h1>
     ${card.subtitle ? `<p class="subtitle redirector-subtitle" data-i18n-field="subtitle"${cardSubtitlePhraseKey ? ` data-i18n-phrase="${cardSubtitlePhraseKey}"` : ''}>${escapeHtml(card.subtitle)}</p>` : ''}
     ${card.bio ? `<p class="bio redirector-bio" data-i18n-field="bio">${escapeHtml(card.bio)}</p>` : ''}
@@ -901,7 +928,7 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
         <header class="profile${isLeftAlign ? ' profile-align-left' : ''}">
           ${avatarHtml}
           <div class="profile-meta">
-            <div class="title-row"><h1 class="redirector-title" data-i18n-field="title">${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge" data-i18n-field="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
+            <div class="title-row"><h1 class="redirector-title" data-i18n-field="title">${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge" data-i18n-field="badge"${cardBadgePhraseKey ? ` data-i18n-phrase="${cardBadgePhraseKey}"` : ''}>${escapeHtml(card.badge)}</span>` : ''}</div>
             ${card.subtitle ? `<p class="subtitle redirector-subtitle" data-i18n-field="subtitle"${cardSubtitlePhraseKey ? ` data-i18n-phrase="${cardSubtitlePhraseKey}"` : ''}>${escapeHtml(card.subtitle)}</p>` : ''}
             ${card.bio ? `<p class="bio redirector-bio" data-i18n-field="bio">${escapeHtml(card.bio)}</p>` : ''}
           </div>
@@ -937,6 +964,9 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     enableAnalytics,
     hasAudioPreview: Boolean((isSmartLink && audioUrl) || jsonHasAudio),
     i18n: i18nConfig,
+    specI18n: isJsonRender && card.jsonSpec
+      ? extractSpecI18n(card.jsonSpec as { state?: Record<string, unknown> })
+      : undefined,
   })
 
   const slDivider = palette.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'
