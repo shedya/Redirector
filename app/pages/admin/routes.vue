@@ -18,7 +18,8 @@ import { generateRandomRouteSource } from '~~/shared/utils/random-slug'
 import { extractErrorMessage } from '~/composables/useAdminState'
 
 definePageMeta({ layout: 'admin' })
-useHead({ title: '短链跳转管理 · Redirector' })
+const { t } = useAdminI18n()
+useHead({ title: computed(() => `${t('routes.title')} · Redirector`) })
 
 const toast = useToast()
 const {
@@ -450,7 +451,7 @@ async function copyShortUrl(source: string) {
 <template>
   <UDashboardPanel id="admin-routes">
     <template #header>
-      <UDashboardNavbar title="短链跳转管理">
+      <UDashboardNavbar :title="t('routes.title')">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -458,7 +459,7 @@ async function copyShortUrl(source: string) {
         <template #right>
           <div class="flex items-center gap-2">
             <UButton
-              label="批量导入"
+              :label="t('routes.bulkImport')"
               icon="i-lucide-upload"
               color="neutral"
               variant="outline"
@@ -467,7 +468,7 @@ async function copyShortUrl(source: string) {
               @click="bulkModalOpen = true"
             />
             <UButton
-              label="新增短链"
+              :label="t('routes.addRule')"
               icon="i-lucide-plus"
               color="neutral"
               variant="outline"
@@ -476,7 +477,7 @@ async function copyShortUrl(source: string) {
               @click="openCreateModal"
             />
             <UButton
-              label="保存到 D1"
+              :label="t('common.saveD1')"
               icon="i-lucide-save"
               :color="dirty ? 'primary' : 'neutral'"
               :variant="dirty ? 'solid' : 'soft'"
@@ -487,7 +488,7 @@ async function copyShortUrl(source: string) {
             />
             <UButton
               v-if="activeDomainItem?.hasUnpublishedChanges && !dirty"
-              label="发布上线"
+              :label="t('common.publishChanges')"
               icon="i-lucide-rocket"
               color="primary"
               size="sm"
@@ -504,7 +505,7 @@ async function copyShortUrl(source: string) {
           <UInput
             v-model="searchQuery"
             icon="i-lucide-search"
-            placeholder="搜索路径、目标 URL、备注或标签..."
+            :placeholder="t('routes.searchPlaceholder')"
             size="sm"
             class="w-64 sm:w-80"
           />

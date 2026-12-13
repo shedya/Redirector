@@ -214,6 +214,10 @@ export const REDIRECTOR_MCP_TOOLS: McpToolDefinition[] = [
               description: '链接列表项：{ id, title, url, subtitle?, icon?, brandLogo? (apple-music/itunes-store/spotify/youtube/youtube-music/tidal/deezer/soundcloud/netease-music/qq-music/bilibili/listen/newsletter), logoUrl?, actionText?, badge?, highlight?, enabled? }',
             },
             jsonSpec: { type: 'object', description: '@json-render/vue 的 { root, elements } 规范对象' },
+            i18n: {
+              type: 'object',
+              description: '公开页多语言配置（0 Worker 额度，支持 zh-CN/zh-TW/en/ja/ko）：{ autoDetect?, defaultLocale?, showLanguageSwitcher?, translations?: { [locale]: { title?, subtitle?, bio?, badge?, footerText?, links?: { [linkId]: { title?, subtitle?, badge?, actionText? } } } } }',
+            },
             seo: { type: 'object' },
             analytics: { type: 'object' },
             footerText: { type: 'string' },

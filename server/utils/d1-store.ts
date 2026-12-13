@@ -671,12 +671,28 @@ export class D1ConfigStore {
     const existing = await this.getCard(domain, prevKeySlug)
 
     if (originalSlug && prevKeySlug !== parsed.slug) {
-      const conflict = await this.getCard(domain, parsed.slug)
+      const conflict = await this.db
+        .prepare('SELECT slug FROM cards WHERE domain = ? AND LOWER(slug) = LOWER(?) AND slug != ? LIMIT 1')
+        .bind(domain, parsed.slug, prevKeySlug)
+        .first<{ slug: string }>()
       if (conflict) {
         throw createError({
           statusCode: 409,
           statusMessage: 'Conflict',
-          message: `卡片 Slug "${parsed.slug}" 已存在`,
+          message: `卡片 Slug "${parsed.slug}" 与已有卡片 "${conflict.slug}" 冲突`,
+        })
+      }
+    }
+    else if (!originalSlug) {
+      const conflict = await this.db
+        .prepare('SELECT slug FROM cards WHERE domain = ? AND LOWER(slug) = LOWER(?) AND slug != ? LIMIT 1')
+        .bind(domain, parsed.slug, parsed.slug)
+        .first<{ slug: string }>()
+      if (conflict) {
+        throw createError({
+          statusCode: 409,
+          statusMessage: 'Conflict',
+          message: `卡片 Slug "${parsed.slug}" 与已有卡片 "${conflict.slug}" 冲突`,
         })
       }
     }

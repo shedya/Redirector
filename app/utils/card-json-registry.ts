@@ -20,10 +20,16 @@ import {
   sanitizeCardImageUrl,
   type CardThemeMeta,
 } from '~~/shared/utils/card-themes'
+import {
+  PUBLIC_UI_STRINGS,
+  translateKnownPublicPhrase,
+  type PublicLocale,
+} from '~~/shared/utils/i18n'
 
 export interface CardJsonRenderContext {
   theme: CardThemeMeta
   isDark: boolean
+  locale: PublicLocale
   buttonRadius: string
   isCompact: boolean
   accentColor?: string
@@ -39,6 +45,7 @@ export const CARD_JSON_CONTEXT_KEY: InjectionKey<ComputedRef<CardJsonRenderConte
 const DEFAULT_CONTEXT: CardJsonRenderContext = {
   theme: CARD_THEMES.minimal,
   isDark: false,
+  locale: 'zh-CN',
   buttonRadius: 'rounded-xl',
   isCompact: false,
   preview: false,
@@ -99,6 +106,7 @@ const MediaHeroCoverBox = defineComponent({
       const safeAudio = sanitizeCardImageUrl(props.audioUrl)
       const initials = (props.title || 'R').trim().slice(0, 2).toUpperCase()
       const c = ctx.value
+      const uiStrings = PUBLIC_UI_STRINGS[c.locale] ?? PUBLIC_UI_STRINGS['zh-CN']
 
       const children: Array<VNode | null> = [
         safeCover
@@ -154,7 +162,7 @@ const MediaHeroCoverBox = defineComponent({
           ]),
           h('button', {
             type: 'button',
-            'aria-label': isPlaying.value ? '暂停试听' : '播放试听',
+            'aria-label': isPlaying.value ? uiStrings.pausePreview : uiStrings.playPreview,
             class: 'absolute left-1/2 top-1/2 flex size-14 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xl border border-white/60 bg-black/40 text-white shadow-lg backdrop-blur-xs transition-all hover:scale-105 hover:bg-black/55 active:scale-95',
             onClick: togglePlay,
           }, [
@@ -602,6 +610,10 @@ export function createCardJsonRegistry() {
       MediaHero: ({ props }) => {
         const ctx = useCardJsonContext()
         const isLeft = props.align === 'left'
+        const localizedSubtitle = props.subtitle
+          ? translateKnownPublicPhrase(props.subtitle, ctx.locale)
+          : null
+
         return h('header', {
           class: ['flex w-full flex-col', isLeft ? 'items-start text-left' : 'items-center text-center'],
         }, [
@@ -612,23 +624,19 @@ export function createCardJsonRegistry() {
             audioArtist: props.audioArtist ?? undefined,
             audioTitle: props.audioTitle ?? undefined,
           }),
-          h('div', { class: 'mt-4 w-full px-1' }, [
-            h('div', {
-              class: ['flex flex-wrap items-center gap-2', isLeft ? 'justify-start' : 'justify-center'],
-            }, [
-              h('h1', {
-                class: ['redirector-title whitespace-pre-line text-[20px] font-extrabold leading-snug tracking-tight', ctx.theme.titleClass],
-              }, props.title),
-              props.badge
-                ? h('span', {
-                    class: ['rc-badge inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold', ctx.theme.badgeClass],
-                  }, props.badge)
-                : null,
-            ]),
-            props.subtitle
+          h('div', { class: ['mt-4 flex w-full flex-col px-1', isLeft ? 'items-start' : 'items-center'] }, [
+            props.badge
+              ? h('span', {
+                  class: ['rc-badge mb-1.5 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold', ctx.theme.badgeClass],
+                }, props.badge)
+              : null,
+            h('h1', {
+              class: ['redirector-title whitespace-pre-line text-[20px] font-extrabold leading-snug tracking-tight', ctx.theme.titleClass],
+            }, props.title),
+            localizedSubtitle
               ? h('p', {
                   class: ['redirector-subtitle mt-1 text-[13px] font-medium opacity-80', ctx.theme.subtitleClass],
-                }, props.subtitle)
+                }, localizedSubtitle)
               : null,
           ]),
         ])
@@ -668,10 +676,11 @@ export function createCardJsonRegistry() {
         const safeLogo = sanitizeCardImageUrl(props.logoUrl)
         const brandSvg = !safeLogo ? renderBrandLogoSvg(props.brandLogo, ctx.isDark) : null
         const iconColor = !props.highlight ? getBrandIconColor(props.icon ?? undefined, ctx.isDark) : undefined
-        const ctaLabel = props.actionText?.trim()
+        const rawCta = props.actionText?.trim()
           || getBrandLogoEntry(props.brandLogo)?.defaultActionText
           || findBrandIconMeta(props.icon ?? undefined)?.defaultActionText
           || '播放'
+        const ctaLabel = translateKnownPublicPhrase(rawCta, ctx.locale)
 
         const leftChildren: Array<VNode | null> = []
         if (safeLogo) {

@@ -11,6 +11,10 @@ import {
   type CardThemeMeta,
 } from '~~/shared/utils/card-themes'
 import {
+  PUBLIC_UI_STRINGS,
+  type PublicLocale,
+} from '~~/shared/utils/i18n'
+import {
   CARD_JSON_CONTEXT_KEY,
   createCardJsonRegistry,
   type CardJsonRenderContext,
@@ -20,6 +24,7 @@ const props = withDefaults(defineProps<{
   spec: CardJsonSpec
   theme: CardThemeMeta
   isDark?: boolean
+  locale?: PublicLocale
   buttonRadius: string
   isCompact?: boolean
   accentColor?: string
@@ -28,6 +33,7 @@ const props = withDefaults(defineProps<{
   onLinkClick?: (event: MouseEvent, url: string, title: string) => void
 }>(), {
   isDark: undefined,
+  locale: 'zh-CN',
   isCompact: false,
   preview: false,
 })
@@ -54,6 +60,7 @@ const validated = computed(() => validateCardJsonSpec(props.spec))
 const renderContext = computed<CardJsonRenderContext>(() => ({
   theme: props.theme,
   isDark: props.isDark ?? CARD_THEME_PALETTES[props.theme.id]?.isDark ?? false,
+  locale: props.locale,
   buttonRadius: props.buttonRadius,
   isCompact: props.isCompact,
   accentColor: props.accentColor,
@@ -100,9 +107,10 @@ const actionHandlers = {
   copy_text: async (params: Record<string, unknown>) => {
     const text = typeof params.text === 'string' ? params.text : ''
     if (!text) return
+    const uiStrings = PUBLIC_UI_STRINGS[props.locale] ?? PUBLIC_UI_STRINGS['zh-CN']
     const msg = typeof params.successMessage === 'string' && params.successMessage
       ? params.successMessage
-      : '已复制到剪贴板'
+      : uiStrings.copied
 
     if (props.preview) {
       showNotice(`预览模式 · 将复制: ${text}`)

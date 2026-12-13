@@ -1,5 +1,5 @@
 import { extractMediaHeroCoverUrl } from '../json-render/card-catalog'
-import { sanitizeCardCustomCss, type CardConfig, type SocialPlatform } from '../schemas/card'
+import { resolveCardI18n, sanitizeCardCustomCss, type CardConfig, type CardI18nConfig, type SocialPlatform } from '../schemas/card'
 import { validateRedirectTarget } from '../schemas/common'
 import type { DomainAnalytics, DomainConfigRecord, PublicDomainConfig } from '../schemas/domain'
 import type { RedirectRule } from '../schemas/route'
@@ -7,6 +7,12 @@ import type { SystemSettingsRecord } from '../schemas/settings'
 import { hasAnyAnalyticsProvider, isSafeAnalyticsHttpUrl, isValidGa4MeasurementId, mergeDomainAnalytics, resolveDomainAnalytics } from './analytics'
 import { findBrandIconMeta, getBrandIconColor } from './brand-icons'
 import { getBrandLogoEntry, renderBrandLogoSvg } from './brand-logos'
+import {
+  PUBLIC_LOCALES,
+  PUBLIC_LOCALE_META,
+  PUBLIC_UI_STRINGS,
+  detectKnownPublicPhraseKey,
+} from './i18n'
 import {
   CARD_AVATAR_RADIUS_PX,
   CARD_BANNER_HEIGHT_PX,
@@ -194,6 +200,7 @@ function buildCardRuntimeScript(params: {
   analytics: DomainAnalytics
   enableAnalytics: boolean
   hasAudioPreview?: boolean
+  i18n?: CardI18nConfig
 }): string {
   const hasPostHog = params.enableAnalytics
     && Boolean(params.analytics.posthog.apiKey && isSafeAnalyticsHttpUrl(params.analytics.posthog.apiHost))
@@ -201,10 +208,32 @@ function buildCardRuntimeScript(params: {
     && Boolean(params.analytics.customBeacon.endpointUrl && isSafeAnalyticsHttpUrl(params.analytics.customBeacon.endpointUrl))
   const hasGa4 = params.enableAnalytics && Boolean(params.analytics.ga4.measurementId)
 
+  const i18n = resolveCardI18n(params.i18n)
   const lines: string[] = [
     '(function(){',
     `var DOMAIN=${safeInlineJson(params.domain)};`,
     `var SLUG=${safeInlineJson(params.slug)};`,
+    `var I18N_UI=${safeInlineJson(PUBLIC_UI_STRINGS)};`,
+    `var I18N_CFG=${safeInlineJson({
+      autoDetect: i18n.autoDetect !== false,
+      defaultLocale: i18n.defaultLocale,
+      translations: i18n.translations ?? {},
+    })};`,
+    'var curLocale=I18N_CFG.defaultLocale||"zh-CN";',
+    'function normLoc(tags,fb){var arr=Array.isArray(tags)?tags:(tags?[tags]:[]);for(var i=0;i<arr.length;i++){var t=String(arr[i]||"").trim().toLowerCase().replace(/_/g,"-");if(!t)continue;if(t==="zh-tw"||t==="zh-hk"||t==="zh-mo"||t.indexOf("zh-hant")===0)return "zh-TW";if(t==="zh"||t==="zh-cn"||t==="zh-sg"||t.indexOf("zh-hans")===0||t.indexOf("zh-")===0)return "zh-CN";if(t==="ja"||t.indexOf("ja-")===0)return "ja";if(t==="ko"||t.indexOf("ko-")===0)return "ko";if(t==="en"||t.indexOf("en-")===0)return "en";}return fb||"zh-CN";}',
+    'function getUi(k){return (I18N_UI[curLocale]&&I18N_UI[curLocale][k])||(I18N_UI["zh-CN"]&&I18N_UI["zh-CN"][k])||"";}',
+    'function applyLocale(loc,persist){',
+    '  if(!I18N_UI[loc])loc=I18N_CFG.defaultLocale||"zh-CN";',
+    '  curLocale=loc;',
+    '  document.documentElement.lang=loc;',
+    '  if(persist){try{localStorage.setItem("__redirector_card_locale",loc);}catch(e){}}',
+    '  var sel=document.getElementById("r-lang-select");if(sel&&sel.value!==loc)sel.value=loc;',
+    '  var ov=(I18N_CFG.translations&&I18N_CFG.translations[loc])||{};',
+    '  document.querySelectorAll("[data-i18n-phrase]").forEach(function(el){if(el.getAttribute("data-i18n-orig")===null)el.setAttribute("data-i18n-orig",el.textContent||"");var pk=el.getAttribute("data-i18n-phrase");var tr=getUi(pk);if(tr)el.textContent=tr;});',
+    '  document.querySelectorAll("[data-i18n-field]").forEach(function(el){if(el.getAttribute("data-i18n-orig")===null)el.setAttribute("data-i18n-orig",el.textContent||"");var fk=el.getAttribute("data-i18n-field");var v=ov&&typeof ov[fk]==="string"&&ov[fk].trim()?ov[fk].trim():null;if(v){el.textContent=v;}else{var pk=el.getAttribute("data-i18n-phrase");el.textContent=(pk&&getUi(pk))||el.getAttribute("data-i18n-orig")||"";}});',
+    '  document.querySelectorAll("[data-i18n-link]").forEach(function(el){if(el.getAttribute("data-i18n-orig")===null)el.setAttribute("data-i18n-orig",el.textContent||"");var spec=el.getAttribute("data-i18n-link")||"";var idx=spec.lastIndexOf(":");if(idx<1)return;var lid=spec.slice(0,idx),prop=spec.slice(idx+1);var lov=ov&&ov.links&&ov.links[lid];var v=lov&&typeof lov[prop]==="string"&&lov[prop].trim()?lov[prop].trim():null;if(v){el.textContent=v;}else{var pk=el.getAttribute("data-i18n-phrase");el.textContent=(pk&&getUi(pk))||el.getAttribute("data-i18n-orig")||"";}});',
+    '}',
+    '(function initLang(){var saved=null;try{saved=localStorage.getItem("__redirector_card_locale");}catch(e){}var next=(saved&&I18N_UI[saved])?saved:(I18N_CFG.autoDetect?normLoc((navigator.languages&&navigator.languages.length)?navigator.languages:navigator.language,I18N_CFG.defaultLocale):I18N_CFG.defaultLocale);applyLocale(next,false);var sel=document.getElementById("r-lang-select");if(sel){sel.addEventListener("change",function(){applyLocale(sel.value,true);});}})();',
   ]
 
   if (hasPostHog || hasCustomBeacon || hasGa4) {
@@ -235,8 +264,8 @@ function buildCardRuntimeScript(params: {
       'function bindAudio(audio,aBtn,aBar,aTime){',
       '  if(!audio||!aBtn)return;',
       '  aBtn.addEventListener("click",function(){if(audio.paused){audio.play().catch(function(){});}else{audio.pause();}});',
-      '  audio.addEventListener("play",function(){aBtn.classList.add("is-playing");aBtn.setAttribute("aria-label","暂停试听");});',
-      '  audio.addEventListener("pause",function(){aBtn.classList.remove("is-playing");aBtn.setAttribute("aria-label","播放试听");});',
+      '  audio.addEventListener("play",function(){aBtn.classList.add("is-playing");aBtn.setAttribute("aria-label",getUi("pausePreview")||"Pause preview");});',
+      '  audio.addEventListener("pause",function(){aBtn.classList.remove("is-playing");aBtn.setAttribute("aria-label",getUi("playPreview")||"Play preview");});',
       '  audio.addEventListener("timeupdate",function(){if(aTime)aTime.textContent=fmtTime(audio.currentTime);if(aBar&&audio.duration)aBar.style.width=Math.min(100,(audio.currentTime/audio.duration)*100)+"%";});',
       '  audio.addEventListener("ended",function(){aBtn.classList.remove("is-playing");if(aBar)aBar.style.width="0%";if(aTime)aTime.textContent="0:00";});',
       '}',
@@ -256,7 +285,7 @@ function buildCardRuntimeScript(params: {
     '  var act=btn.getAttribute("data-action");',
     '  if(act==="copy_text"){',
     '    var txt=btn.getAttribute("data-copy-text")||"";',
-    '    var msg=btn.getAttribute("data-copy-msg")||"已复制到剪贴板";',
+    '    var msg=btn.getAttribute("data-copy-msg")||getUi("copied")||"Copied";',
     '    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(function(){showToast(msg);}).catch(function(){showToast(txt);});}else{showToast(txt);}',
     '    track("card_action_click",{action:"copy_text",label:btn.textContent||""});',
     '  }else if(act==="open_url"){',
@@ -474,8 +503,8 @@ function renderJsonRenderTree(
         const pressAction = Array.isArray(rawPress) ? rawPress[0] : rawPress
         let attrs = ''
         if (pressAction?.action === 'copy_text' && typeof pressAction.params?.text === 'string') {
-          const msg = typeof pressAction.params.successMessage === 'string' ? pressAction.params.successMessage : '已复制到剪贴板'
-          attrs = `data-action="copy_text" data-copy-text="${escapeHtml(pressAction.params.text)}" data-copy-msg="${escapeHtml(msg)}"`
+          const msg = typeof pressAction.params.successMessage === 'string' ? pressAction.params.successMessage : ''
+          attrs = `data-action="copy_text" data-copy-text="${escapeHtml(pressAction.params.text)}"${msg ? ` data-copy-msg="${escapeHtml(msg)}"` : ''}`
         }
         else if (pressAction?.action === 'open_url' && typeof pressAction.params?.url === 'string') {
           const safeUrl = sanitizeHref(pressAction.params.url)
@@ -491,6 +520,7 @@ function renderJsonRenderTree(
       case 'MediaHero': {
         const title = str('title') || 'Media Release'
         const subtitle = str('subtitle')
+        const subtitlePhraseKey = detectKnownPublicPhraseKey(subtitle)
         const badge = str('badge')
         const coverSrc = sanitizeCardImageUrl(props.coverUrl)
         const heroAudioUrl = sanitizeCardImageUrl(props.audioUrl)
@@ -519,8 +549,9 @@ function renderJsonRenderTree(
         return `<header class="jr-media-hero${left ? ' is-left' : ''}">
           <div class="sl-cover redirector-avatar"${heroAudioUrl ? ' data-r-audio-box="1"' : ''}>${coverImg}${audioHtml}</div>
           <div class="sl-head${left ? ' is-left' : ''}">
-            <div class="title-row"><h1 class="redirector-title">${escapeHtml(title)}</h1>${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}</div>
-            ${subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(subtitle)}</p>` : ''}
+            ${badge ? `<span class="badge sl-badge" data-i18n-field="badge">${escapeHtml(badge)}</span>` : ''}
+            <h1 class="redirector-title" data-i18n-field="title">${escapeHtml(title)}</h1>
+            ${subtitle ? `<p class="subtitle redirector-subtitle" data-i18n-field="subtitle"${subtitlePhraseKey ? ` data-i18n-phrase="${subtitlePhraseKey}"` : ''}>${escapeHtml(subtitle)}</p>` : ''}
           </div>
         </header>`
       }
@@ -550,6 +581,7 @@ function renderJsonRenderTree(
           || getBrandLogoEntry(brandLogoId)?.defaultActionText
           || findBrandIconMeta(iconName)?.defaultActionText
           || '播放'
+        const ctaPhraseKey = detectKnownPublicPhraseKey(ctaLabel)
         const leftHtml = logoSrc
           ? `<img class="sl-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(title)}" loading="lazy">${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}`
           : brandLogoSvg
@@ -561,7 +593,7 @@ function renderJsonRenderTree(
             </span>`
         return `<a class="sl-row redirector-link" href="${escapeHtml(href)}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
           <span class="sl-left">${leftHtml}</span>
-          <span class="sl-cta${highlight ? ' is-hl' : ''}" style="border-radius:${slCtaRadius}">${escapeHtml(ctaLabel)}</span>
+          <span class="sl-cta${highlight ? ' is-hl' : ''}" style="border-radius:${slCtaRadius}"${ctaPhraseKey ? ` data-i18n-phrase="${ctaPhraseKey}"` : ''}>${escapeHtml(ctaLabel)}</span>
         </a>`
       }
 
@@ -726,8 +758,20 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
       }).join('')}</nav>`
     : ''
 
+  const i18nConfig = resolveCardI18n(card.i18n)
+  const cardSubtitlePhraseKey = detectKnownPublicPhraseKey(card.subtitle)
+
   const footerHtml = card.footerText?.trim()
-    ? `<footer class="card-footer${isSmartLink ? ' sl-footer' : ''} redirector-footer">${escapeHtml(card.footerText.trim())}</footer>`
+    ? `<footer class="card-footer${isSmartLink ? ' sl-footer' : ''} redirector-footer" data-i18n-field="footerText">${escapeHtml(card.footerText.trim())}</footer>`
+    : ''
+
+  const langSwitcherHtml = i18nConfig.showLanguageSwitcher !== false
+    ? `<div class="r-lang-wrap">
+  <label class="r-lang-pill">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+    <select id="r-lang-select" aria-label="Language">${PUBLIC_LOCALES.map(loc => `<option value="${loc}"${loc === i18nConfig.defaultLocale ? ' selected' : ''}>${escapeHtml(PUBLIC_LOCALE_META[loc].label)}</option>`).join('')}</select>
+  </label>
+</div>`
     : ''
 
   const slCtaRadius = card.theme.buttonStyle === 'pill' ? '9999px' : card.theme.buttonStyle === 'sharp' ? '4px' : '7px'
@@ -765,27 +809,30 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
         || getBrandLogoEntry(link.brandLogo)?.defaultActionText
         || findBrandIconMeta(link.icon)?.defaultActionText
         || '播放'
+      const ctaPhraseKey = detectKnownPublicPhraseKey(ctaLabel)
+      const lid = escapeHtml(link.id)
       const leftHtml = logoSrc
-        ? `<img class="sl-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(link.title)}" loading="lazy">${link.badge ? `<span class="badge">${escapeHtml(link.badge)}</span>` : ''}`
+        ? `<img class="sl-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(link.title)}" loading="lazy">${link.badge ? `<span class="badge" data-i18n-link="${lid}:badge">${escapeHtml(link.badge)}</span>` : ''}`
         : brandLogoSvg
-          ? `<span class="sl-brand-wrap"><span class="sl-brand-svg">${brandLogoSvg}</span>${link.subtitle ? `<span class="sl-sub">${escapeHtml(link.subtitle)}</span>` : ''}</span>${link.badge ? `<span class="badge">${escapeHtml(link.badge)}</span>` : ''}`
+          ? `<span class="sl-brand-wrap"><span class="sl-brand-svg">${brandLogoSvg}</span>${link.subtitle ? `<span class="sl-sub" data-i18n-link="${lid}:subtitle">${escapeHtml(link.subtitle)}</span>` : ''}</span>${link.badge ? `<span class="badge" data-i18n-link="${lid}:badge">${escapeHtml(link.badge)}</span>` : ''}`
           : `<span class="sl-icon"${brandColor ? ` style="color:${brandColor}"` : ''}>${renderInlineIconSvg(link.icon || 'music', 24)}</span>
           <span class="sl-meta">
-            <span class="sl-name">${escapeHtml(link.title)}${link.badge ? `<span class="badge">${escapeHtml(link.badge)}</span>` : ''}</span>
-            ${link.subtitle ? `<span class="sl-sub">${escapeHtml(link.subtitle)}</span>` : ''}
+            <span class="sl-name"><span data-i18n-link="${lid}:title">${escapeHtml(link.title)}</span>${link.badge ? `<span class="badge" data-i18n-link="${lid}:badge">${escapeHtml(link.badge)}</span>` : ''}</span>
+            ${link.subtitle ? `<span class="sl-sub" data-i18n-link="${lid}:subtitle">${escapeHtml(link.subtitle)}</span>` : ''}
           </span>`
       return `<a class="sl-row redirector-link" href="${escapeHtml(href)}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
         <span class="sl-left">${leftHtml}</span>
-        <span class="sl-cta${link.highlight ? ' is-hl' : ''}" style="border-radius:${slCtaRadius}">${escapeHtml(ctaLabel)}</span>
+        <span class="sl-cta${link.highlight ? ' is-hl' : ''}" style="border-radius:${slCtaRadius}" data-i18n-link="${lid}:actionText"${ctaPhraseKey ? ` data-i18n-phrase="${ctaPhraseKey}"` : ''}>${escapeHtml(ctaLabel)}</span>
       </a>`
     }).join('')
 
     mainShellHtml = `<main class="shell sl-shell redirector-card-shell">
   <div class="sl-cover redirector-avatar">${coverImgHtml}${audioOverlayHtml}</div>
   <header class="sl-head${isLeftAlign ? ' is-left' : ''}">
-    <div class="title-row"><h1 class="redirector-title">${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
-    ${card.subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(card.subtitle)}</p>` : ''}
-    ${card.bio ? `<p class="bio redirector-bio">${escapeHtml(card.bio)}</p>` : ''}
+    ${card.badge ? `<span class="badge sl-badge" data-i18n-field="badge">${escapeHtml(card.badge)}</span>` : ''}
+    <h1 class="redirector-title" data-i18n-field="title">${escapeHtml(card.title)}</h1>
+    ${card.subtitle ? `<p class="subtitle redirector-subtitle" data-i18n-field="subtitle"${cardSubtitlePhraseKey ? ` data-i18n-phrase="${cardSubtitlePhraseKey}"` : ''}>${escapeHtml(card.subtitle)}</p>` : ''}
+    ${card.bio ? `<p class="bio redirector-bio" data-i18n-field="bio">${escapeHtml(card.bio)}</p>` : ''}
     ${socialsHtml}
   </header>
   <article class="card sl-card redirector-card">
@@ -822,17 +869,20 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
         const logoSrc = sanitizeCardImageUrl(link.logoUrl)
         const brandLogoSvg = !logoSrc ? renderBrandLogoSvg(link.brandLogo, palette.isDark || link.highlight) : null
         const brandColor = !link.highlight ? getBrandIconColor(link.icon, palette.isDark) : undefined
+        const lid = escapeHtml(link.id)
         const iconHtml = logoSrc
           ? `<img class="link-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(link.title)}" loading="lazy">`
           : renderInlineIconSvg(link.icon, 18)
-        const rightHtml = link.actionText?.trim()
-          ? `<span class="link-cta${link.highlight ? ' is-hl' : ''}">${escapeHtml(link.actionText.trim())}</span>`
+        const actionText = link.actionText?.trim() || ''
+        const actionPhraseKey = detectKnownPublicPhraseKey(actionText)
+        const rightHtml = actionText
+          ? `<span class="link-cta${link.highlight ? ' is-hl' : ''}" data-i18n-link="${lid}:actionText"${actionPhraseKey ? ` data-i18n-phrase="${actionPhraseKey}"` : ''}>${escapeHtml(actionText)}</span>`
           : `<span class="link-arrow">${renderInlineIconSvg('arrow-up-right', 15)}</span>`
         if (brandLogoSvg) {
           return `<a class="link-btn redirector-link${link.highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
           <span class="link-body">
-            <span class="link-brand-row"><span class="link-brand-svg">${brandLogoSvg}</span>${link.badge ? `<span class="link-badge">${escapeHtml(link.badge)}</span>` : ''}</span>
-            ${link.subtitle ? `<span class="link-sub">${escapeHtml(link.subtitle)}</span>` : ''}
+            <span class="link-brand-row"><span class="link-brand-svg">${brandLogoSvg}</span>${link.badge ? `<span class="link-badge" data-i18n-link="${lid}:badge">${escapeHtml(link.badge)}</span>` : ''}</span>
+            ${link.subtitle ? `<span class="link-sub" data-i18n-link="${lid}:subtitle">${escapeHtml(link.subtitle)}</span>` : ''}
           </span>
           ${rightHtml}
         </a>`
@@ -840,8 +890,8 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
         return `<a class="link-btn redirector-link${link.highlight ? ' is-hl' : ''}" href="${escapeHtml(href)}" style="border-radius:${radius}" data-track-link="1" data-track-title="${escapeHtml(link.title)}"${ext}>
           <span class="link-icon"${brandColor ? ` style="color:${brandColor}"` : ''}>${iconHtml}</span>
           <span class="link-body">
-            <span class="link-title">${escapeHtml(link.title)}${link.badge ? `<span class="link-badge">${escapeHtml(link.badge)}</span>` : ''}</span>
-            ${link.subtitle ? `<span class="link-sub">${escapeHtml(link.subtitle)}</span>` : ''}
+            <span class="link-title"><span data-i18n-link="${lid}:title">${escapeHtml(link.title)}</span>${link.badge ? `<span class="link-badge" data-i18n-link="${lid}:badge">${escapeHtml(link.badge)}</span>` : ''}</span>
+            ${link.subtitle ? `<span class="link-sub" data-i18n-link="${lid}:subtitle">${escapeHtml(link.subtitle)}</span>` : ''}
           </span>
           ${rightHtml}
         </a>`
@@ -851,9 +901,9 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
         <header class="profile${isLeftAlign ? ' profile-align-left' : ''}">
           ${avatarHtml}
           <div class="profile-meta">
-            <div class="title-row"><h1 class="redirector-title">${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
-            ${card.subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(card.subtitle)}</p>` : ''}
-            ${card.bio ? `<p class="bio redirector-bio">${escapeHtml(card.bio)}</p>` : ''}
+            <div class="title-row"><h1 class="redirector-title" data-i18n-field="title">${escapeHtml(card.title)}</h1>${card.badge ? `<span class="badge" data-i18n-field="badge">${escapeHtml(card.badge)}</span>` : ''}</div>
+            ${card.subtitle ? `<p class="subtitle redirector-subtitle" data-i18n-field="subtitle"${cardSubtitlePhraseKey ? ` data-i18n-phrase="${cardSubtitlePhraseKey}"` : ''}>${escapeHtml(card.subtitle)}</p>` : ''}
+            ${card.bio ? `<p class="bio redirector-bio" data-i18n-field="bio">${escapeHtml(card.bio)}</p>` : ''}
           </div>
         </header>
         ${socialsHtml}
@@ -886,6 +936,7 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     analytics: resolvedAnalytics,
     enableAnalytics,
     hasAudioPreview: Boolean((isSmartLink && audioUrl) || jsonHasAudio),
+    i18n: i18nConfig,
   })
 
   const slDivider = palette.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'
@@ -895,7 +946,7 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
   const slCtaText = palette.isDark ? '#f4f4f5' : '#1e293b'
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${escapeHtml(i18nConfig.defaultLocale)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -973,9 +1024,10 @@ h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weigh
 .sl-audio-btn .ic-pause{display:none}
 .sl-audio-btn.is-playing .ic-play{display:none}
 .sl-audio-btn.is-playing .ic-pause{display:block}
-.sl-head{width:100%;margin-top:16px;padding:0 8px;text-align:center}
-.sl-head.is-left{text-align:left}
+.sl-head{width:100%;margin-top:16px;padding:0 8px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.sl-head.is-left{align-items:flex-start;text-align:left}
 .sl-head.is-left .title-row{justify-content:flex-start}
+.sl-badge{margin-bottom:6px}
 .sl-head h1{font-size:20px;font-weight:800;line-height:1.3}
 .sl-card{width:100%;margin-top:20px}
 .sl-list{display:flex;flex-direction:column}
@@ -1047,6 +1099,10 @@ h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weigh
 .jr-divider-labeled{display:flex;align-items:center;gap:10px;color:var(--footer);font-size:11px;margin:4px 0}
 .jr-divider-labeled::before,.jr-divider-labeled::after{content:"";flex:1;height:1px;background:var(--link-border)}
 .card-footer{margin-top:20px;text-align:center;font-size:12px;color:var(--footer);white-space:pre-line}
+.r-lang-wrap{position:fixed;top:14px;right:14px;z-index:20}
+.r-lang-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:9999px;font-size:12px;font-weight:500;background:${palette.isDark ? 'rgba(24,24,27,0.72)' : 'rgba(255,255,255,0.78)'};color:${palette.isDark ? '#f4f4f5' : '#18181b'};border:1px solid ${palette.isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.1)'};backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 4px 14px rgba(0,0,0,0.08)}
+.r-lang-pill select{appearance:none;-webkit-appearance:none;background:transparent;border:0;color:inherit;font:inherit;cursor:pointer;outline:none;padding-right:2px}
+.r-lang-pill select option{background:${palette.isDark ? '#18181b' : '#ffffff'};color:${palette.isDark ? '#f4f4f5' : '#18181b'}}
 .r-toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,16px);background:#18181b;color:#fff;padding:8px 16px;border-radius:9999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:20}
 .r-toast.show{opacity:1;transform:translate(-50%,0)}
 ${sanitizedCustomCss ? `\n/* Custom CSS */\n${sanitizedCustomCss}` : ''}
@@ -1055,6 +1111,7 @@ ${sanitizedCustomCss ? `\n/* Custom CSS */\n${sanitizedCustomCss}` : ''}
 <body class="redirector-card-page">
 ${bgImageLayerHtml}
 ${patternLayerHtml}
+${langSwitcherHtml}
 ${mainShellHtml}
 <div id="r-toast" class="r-toast" role="status" aria-live="polite"></div>
 ${runtimeScript}

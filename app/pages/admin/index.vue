@@ -17,7 +17,8 @@ import {
 import { extractErrorMessage } from '~/composables/useAdminState'
 
 definePageMeta({ layout: 'admin' })
-useHead({ title: '概览与发布 · Redirector' })
+const { t } = useAdminI18n()
+useHead({ title: computed(() => `${t('overview.title')} · Redirector`) })
 
 const toast = useToast()
 const {
@@ -165,18 +166,18 @@ function analyticsBadgeColor(id: AnalyticsProviderId): 'warning' | 'primary' | '
   }
 }
 
-const artifactTabs = [
-  { label: '_redirects 产物预览', value: 'redirects', icon: 'i-lucide-file-code' },
-  { label: '_headers 产物预览', value: 'headers', icon: 'i-lucide-shield' },
-  { label: '边缘 UA 分流（/_r + /_d）', value: 'tracking', icon: 'i-lucide-activity' },
-  { label: '预渲染静态页清单', value: 'cards', icon: 'i-lucide-layers' },
-]
+const artifactTabs = computed(() => [
+  { label: t('overview.tabRedirects'), value: 'redirects', icon: 'i-lucide-file-code' },
+  { label: t('overview.tabHeaders'), value: 'headers', icon: 'i-lucide-shield' },
+  { label: t('overview.tabTracking'), value: 'tracking', icon: 'i-lucide-activity' },
+  { label: t('overview.tabCards'), value: 'cards', icon: 'i-lucide-layers' },
+])
 </script>
 
 <template>
   <UDashboardPanel id="admin-overview">
     <template #header>
-      <UDashboardNavbar title="概览与发布">
+      <UDashboardNavbar :title="t('overview.title')">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -194,7 +195,7 @@ const artifactTabs = [
             <UButton
               v-if="activeDomainItem"
               icon="i-lucide-rocket"
-              :label="activeDomainItem.hasUnpublishedChanges ? (hasDirectDeploy ? '一键部署上线' : '发布变更上线') : (hasDirectDeploy ? '重新一键部署' : '重新触发构建')"
+              :label="activeDomainItem.hasUnpublishedChanges ? (hasDirectDeploy ? t('common.publishNow') : t('common.publishChanges')) : (hasDirectDeploy ? t('common.redeploy') : t('common.rebuild'))"
               :color="activeDomainItem.hasUnpublishedChanges ? 'primary' : 'neutral'"
               :variant="activeDomainItem.hasUnpublishedChanges ? 'solid' : 'outline'"
               size="sm"
@@ -218,20 +219,20 @@ const artifactTabs = [
             <UIcon name="i-lucide-globe" class="size-6" />
           </div>
           <h2 class="text-lg font-semibold text-highlighted">
-            欢迎使用 Redirector 多域名边缘控制台
+            {{ t('overview.welcomeTitle') }}
           </h2>
           <p class="mx-auto mt-2 max-w-md text-sm text-muted">
-            当前 D1 数据库中还没有登记域名。您可以先添加一个生产域名并在「系统设置」配置一键部署 API Token，或一键初始化示例数据体验完整流程。
+            {{ t('overview.welcomeDesc') }}
           </p>
           <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
             <UButton
               to="/admin/domains"
-              label="添加管理域名"
+              :label="t('overview.addDomain')"
               icon="i-lucide-plus"
               color="primary"
             />
             <UButton
-              label="初始化示例数据"
+              :label="t('overview.initDemo')"
               icon="i-lucide-sparkles"
               color="neutral"
               variant="outline"

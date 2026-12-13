@@ -15,7 +15,10 @@ const {
   lockDetectedZeroTrust,
 } = useAdminState()
 
+const { locale: adminLocale, initAdminLocale, toggleAdminLocale, t } = useAdminI18n()
+
 onMounted(() => {
+  initAdminLocale()
   bootstrap()
 })
 
@@ -32,40 +35,40 @@ const showZeroTrustLockBanner = computed(() => {
 const navItems = computed<NavigationMenuItem[][]>(() => [
   [
     {
-      label: '概览与发布',
+      label: t('nav.overview'),
       icon: 'i-lucide-layout-dashboard',
       to: '/admin',
       exact: true,
-      badge: activeDomainItem.value?.hasUnpublishedChanges ? '待发布' : undefined,
+      badge: activeDomainItem.value?.hasUnpublishedChanges ? t('badge.unpublished') : undefined,
     },
     {
-      label: '短链跳转',
+      label: t('nav.routes'),
       icon: 'i-lucide-arrow-right-left',
       to: '/admin/routes',
       badge: activeDomainItem.value ? String(activeDomainItem.value.meta.routeCount) : undefined,
     },
     {
-      label: '聚合卡片页',
+      label: t('nav.cards'),
       icon: 'i-lucide-id-card',
       to: '/admin/cards',
       badge: activeDomainItem.value ? String(activeDomainItem.value.meta.cardCount) : undefined,
     },
     {
-      label: '域名与 Hook',
+      label: t('nav.domains'),
       icon: 'i-lucide-globe',
       to: '/admin/domains',
       badge: String(domains.value.length),
     },
     {
-      label: '系统设置',
+      label: t('nav.settings'),
       icon: 'i-lucide-settings',
       to: '/admin/settings',
-      badge: showZeroTrustLockBanner.value ? '待锁定' : undefined,
+      badge: showZeroTrustLockBanner.value ? t('badge.pendingLock') : undefined,
     },
   ],
   [
     {
-      label: '查看当前站点首页',
+      label: t('nav.viewSite'),
       icon: 'i-lucide-external-link',
       to: '/',
       target: '_blank',
@@ -133,14 +136,14 @@ const selectedDomainModel = computed({
             value-key="value"
             label-key="label"
             icon="i-lucide-globe"
-            placeholder="选择管理域名"
+            :placeholder="t('sidebar.selectDomain')"
             size="sm"
             class="w-full"
           />
           <UButton
             v-else
             to="/admin/domains"
-            label="添加第一个域名"
+            :label="t('sidebar.addFirstDomain')"
             icon="i-lucide-plus"
             color="primary"
             variant="soft"
@@ -166,8 +169,8 @@ const selectedDomainModel = computed({
           <McpServerModal :collapsed="collapsed" />
 
           <div
-            class="flex w-full items-center gap-2"
-            :class="collapsed ? 'justify-center' : 'justify-between'"
+            class="flex w-full items-center gap-1.5"
+            :class="collapsed ? 'flex-col justify-center' : 'justify-between'"
           >
             <div v-if="!collapsed" class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
@@ -186,26 +189,38 @@ const selectedDomainModel = computed({
                   "
                 />
                 <p class="truncate text-xs font-medium text-highlighted">
-                  {{ user?.email || (loading ? '验证中...' : '未认证') }}
+                  {{ user?.email || (loading ? t('sidebar.verifying') : t('sidebar.unauthenticated')) }}
                 </p>
               </div>
               <p class="mt-0.5 truncate text-[11px] text-muted">
                 {{
                   authError
-                    ? '未通过 Zero Trust 鉴权'
+                    ? t('sidebar.authFailed')
                     : loading
-                      ? '正在检查会话...'
+                      ? t('sidebar.checkingSession')
                       : user?.bypass
-                        ? '本地开发模式（免 .dev.vars）'
+                        ? t('sidebar.localDevMode')
                         : authConfigStatus?.source === 'd1'
-                          ? 'Zero Trust · D1 已锁定'
+                          ? t('sidebar.ztLockedD1')
                           : authConfigStatus?.source === 'env'
-                            ? 'Zero Trust · 环境变量'
-                            : 'Zero Trust · 待锁定'
+                            ? t('sidebar.ztEnv')
+                            : t('sidebar.ztPending')
                 }}
               </p>
             </div>
-            <UColorModeButton size="sm" />
+            <div class="flex shrink-0 items-center gap-1">
+              <UTooltip :text="t('sidebar.switchLangTitle')">
+                <UButton
+                  :label="adminLocale === 'zh-CN' ? 'EN' : '中'"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  class="min-w-7 justify-center px-1.5 font-semibold"
+                  @click="toggleAdminLocale"
+                />
+              </UTooltip>
+              <UColorModeButton size="sm" />
+            </div>
           </div>
         </div>
       </template>
@@ -220,7 +235,7 @@ const selectedDomainModel = computed({
           color="error"
           variant="subtle"
           icon="i-lucide-shield-alert"
-          title="管理 API 鉴权未通过"
+          :title="t('auth.deniedTitle')"
           :description="authError"
         />
         <div class="rounded-xl border border-default bg-elevated p-5 text-sm text-muted space-y-2">
@@ -234,7 +249,7 @@ const selectedDomainModel = computed({
           </ul>
           <div class="pt-2">
             <UButton
-              label="重新验证"
+              :label="t('auth.retry')"
               icon="i-lucide-refresh-cw"
               size="sm"
               @click="bootstrap(true)"
@@ -252,12 +267,12 @@ const selectedDomainModel = computed({
         <div class="flex items-center gap-2 text-highlighted">
           <UIcon name="i-lucide-shield-alert" class="size-4 shrink-0 text-warning" />
           <span>
-            首次部署：已通过 <code class="font-mono font-semibold">{{ authConfigStatus?.detectedTeamDomain }}</code> 验签，建议立即锁定到后台 D1（无需填写环境变量）。
+            {{ t('auth.firstDeployPrefix') }} <code class="font-mono font-semibold">{{ authConfigStatus?.detectedTeamDomain }}</code> {{ t('auth.firstDeploySuffix') }}
           </span>
         </div>
         <div class="flex items-center gap-2">
           <UButton
-            label="一键锁定 Zero Trust"
+            :label="t('auth.lockBtn')"
             icon="i-lucide-lock"
             color="warning"
             size="xs"
@@ -266,7 +281,7 @@ const selectedDomainModel = computed({
           />
           <UButton
             to="/admin/settings"
-            label="前往系统设置"
+            :label="t('auth.goSettings')"
             color="neutral"
             variant="ghost"
             size="xs"

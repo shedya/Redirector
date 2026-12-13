@@ -16,7 +16,8 @@ import {
 import { extractErrorMessage } from '~/composables/useAdminState'
 
 definePageMeta({ layout: 'admin' })
-useHead({ title: '系统设置 · Redirector' })
+const { t } = useAdminI18n()
+useHead({ title: computed(() => `${t('settings.title')} · Redirector`) })
 
 const toast = useToast()
 const {
@@ -355,7 +356,7 @@ onMounted(() => {
 <template>
   <UDashboardPanel id="admin-settings">
     <template #header>
-      <UDashboardNavbar title="系统设置">
+      <UDashboardNavbar :title="t('settings.title')">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -372,7 +373,7 @@ onMounted(() => {
             <UButton
               type="submit"
               form="system-settings-form"
-              label="保存系统设置"
+              :label="t('settings.saveAll')"
               icon="i-lucide-save"
               color="primary"
               size="sm"

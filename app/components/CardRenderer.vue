@@ -2,6 +2,7 @@
 import type { CSSProperties } from 'vue'
 import { extractMediaHeroCoverUrl } from '~~/shared/json-render/card-catalog'
 import {
+  resolveCardI18n,
   sanitizeCardCustomCss,
   type CardButtonHover,
   type CardConfig,
@@ -35,17 +36,69 @@ import {
   sanitizeCardHexColor,
   sanitizeCardImageUrl,
 } from '~~/shared/utils/card-themes'
+import {
+  PUBLIC_LOCALES,
+  PUBLIC_LOCALE_META,
+  PUBLIC_UI_STRINGS,
+  resolvePublicLocale,
+  translateKnownPublicPhrase,
+  type PublicLocale,
+} from '~~/shared/utils/i18n'
 
 const props = withDefaults(defineProps<{
   card: CardConfig
   preview?: boolean
   fullWidth?: boolean
+  forcedLocale?: PublicLocale
   analytics?: DomainAnalytics
   domain?: string
 }>(), {
   preview: false,
   fullWidth: false,
+  forcedLocale: undefined,
 })
+
+const i18nConfig = computed(() => resolveCardI18n(props.card.i18n))
+const activeLocale = ref<PublicLocale>(props.forcedLocale ?? i18nConfig.value.defaultLocale)
+const showLangSwitcher = computed(() => i18nConfig.value.showLanguageSwitcher !== false)
+const uiStrings = computed(() => PUBLIC_UI_STRINGS[activeLocale.value] ?? PUBLIC_UI_STRINGS['zh-CN'])
+
+const activeOverride = computed(() => i18nConfig.value.translations?.[activeLocale.value])
+const displayTitle = computed(() => activeOverride.value?.title?.trim() || props.card.title)
+const displaySubtitle = computed(() => {
+  const custom = activeOverride.value?.subtitle?.trim()
+  if (custom) return custom
+  return props.card.subtitle ? translateKnownPublicPhrase(props.card.subtitle, activeLocale.value) : ''
+})
+const displayBio = computed(() => activeOverride.value?.bio?.trim() || props.card.bio || '')
+const displayBadge = computed(() => activeOverride.value?.badge?.trim() || props.card.badge || '')
+const displayFooterText = computed(() => activeOverride.value?.footerText?.trim() || props.card.footerText || '')
+
+watch(
+  () => [props.forcedLocale, i18nConfig.value.defaultLocale] as const,
+  ([forced, defLocale]) => {
+    if (forced) {
+      activeLocale.value = forced
+    }
+    else if (props.preview) {
+      activeLocale.value = defLocale
+    }
+  },
+)
+
+function handleLocaleSelect(event: Event) {
+  const next = (event.target as HTMLSelectElement).value as PublicLocale
+  if (!PUBLIC_LOCALES.includes(next)) return
+  activeLocale.value = next
+  if (import.meta.client && !props.preview) {
+    try {
+      localStorage.setItem('__redirector_card_locale', next)
+    }
+    catch {
+      // ignore storage errors
+    }
+  }
+}
 
 const preset = computed(() => props.card.theme?.preset ?? 'minimal')
 const theme = computed(() => CARD_THEMES[preset.value] ?? CARD_THEMES.minimal)
@@ -368,11 +421,37 @@ function getBrandLogoSvg(link: CardLinkItem, forceDark = false): string | null {
   return renderBrandLogoSvg(link.brandLogo, forceDark || isDarkPreset.value)
 }
 
+function getLinkOverride(link: CardLinkItem) {
+  return activeOverride.value?.links?.[link.id]
+}
+
+function getLinkTitle(link: CardLinkItem): string {
+  return getLinkOverride(link)?.title?.trim() || link.title
+}
+
+function getLinkSubtitle(link: CardLinkItem): string {
+  return getLinkOverride(link)?.subtitle?.trim() || link.subtitle || ''
+}
+
+function getLinkBadge(link: CardLinkItem): string {
+  return getLinkOverride(link)?.badge?.trim() || link.badge || ''
+}
+
 function getLinkActionLabel(link: CardLinkItem): string {
-  if (link.actionText?.trim()) return link.actionText.trim()
-  return getBrandLogoEntry(link.brandLogo)?.defaultActionText
+  const overrideCta = getLinkOverride(link)?.actionText?.trim()
+  if (overrideCta) return overrideCta
+  const raw = link.actionText?.trim()
+    || getBrandLogoEntry(link.brandLogo)?.defaultActionText
     || findBrandIconMeta(link.icon)?.defaultActionText
     || '播放'
+  return translateKnownPublicPhrase(raw, activeLocale.value)
+}
+
+function getStandardLinkActionLabel(link: CardLinkItem): string {
+  const overrideCta = getLinkOverride(link)?.actionText?.trim()
+  if (overrideCta) return overrideCta
+  const raw = link.actionText?.trim()
+  return raw ? translateKnownPublicPhrase(raw, activeLocale.value) : ''
 }
 
 function getIconBrandStyle(link: CardLinkItem): CSSProperties | undefined {
@@ -404,6 +483,24 @@ function resolveAnalyticsPath(): string {
 }
 
 onMounted(() => {
+  if (import.meta.client && !props.preview && !props.forcedLocale) {
+    try {
+      const saved = localStorage.getItem('__redirector_card_locale') as PublicLocale | null
+      if (saved && PUBLIC_LOCALES.includes(saved)) {
+        activeLocale.value = saved
+      }
+      else if (i18nConfig.value.autoDetect !== false) {
+        const navLangs = navigator.languages?.length ? navigator.languages : [navigator.language]
+        activeLocale.value = resolvePublicLocale(navLangs, i18nConfig.value.defaultLocale)
+      }
+    }
+    catch {
+      if (i18nConfig.value.autoDetect !== false) {
+        activeLocale.value = resolvePublicLocale(navigator.language, i18nConfig.value.defaultLocale)
+      }
+    }
+  }
+
   if (!canSendClientAnalytics() || !props.analytics) return
   sendClientAnalyticsBeacon(props.analytics, {
     event: 'card_view',
@@ -484,6 +581,31 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
       aria-hidden="true"
     />
 
+    <!-- Floating Public Language Switcher -->
+    <div
+      v-if="showLangSwitcher"
+      class="absolute right-3 top-3 z-20"
+    >
+      <label class="rc-lang-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium shadow-xs backdrop-blur-md">
+        <UIcon name="i-lucide-globe" class="size-3.5 shrink-0 opacity-75" />
+        <select
+          :value="activeLocale"
+          :aria-label="uiStrings.language"
+          class="cursor-pointer appearance-none bg-transparent pr-1 text-[11px] font-medium outline-none"
+          @change="handleLocaleSelect"
+        >
+          <option
+            v-for="loc in PUBLIC_LOCALES"
+            :key="loc"
+            :value="loc"
+            class="bg-white text-zinc-900"
+          >
+            {{ PUBLIC_LOCALE_META[loc].label }}
+          </option>
+        </select>
+      </label>
+    </div>
+
     <!-- SMART LINK (Media Release Layout) -->
     <div
       v-if="isSmartLink"
@@ -499,7 +621,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
         <img
           v-if="safeAvatarUrl"
           :src="safeAvatarUrl"
-          :alt="card.title"
+          :alt="displayTitle"
           class="size-full object-cover"
           loading="eager"
           decoding="async"
@@ -559,7 +681,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
           <!-- Center Play / Pause Button -->
           <button
             type="button"
-            :aria-label="isAudioPlaying ? '暂停试听' : '播放试听'"
+            :aria-label="isAudioPlaying ? uiStrings.pausePreview : uiStrings.playPreview"
             class="absolute left-1/2 top-1/2 flex size-14 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xl border border-white/60 bg-black/40 text-white shadow-lg backdrop-blur-xs transition-all hover:scale-105 hover:bg-black/55 active:scale-95"
             @click="toggleAudioPreview"
           >
@@ -574,36 +696,32 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
 
       <!-- Floating Editorial Title & Subtitle (Above the Service List) -->
       <header
-        class="mt-4 w-full px-2"
-        :class="isLeftAlign ? 'text-left' : 'text-center'"
+        class="mt-4 flex w-full flex-col px-2"
+        :class="isLeftAlign ? 'items-start text-left' : 'items-center text-center'"
       >
-        <div
-          class="flex flex-wrap items-center gap-2"
-          :class="isLeftAlign ? 'justify-start' : 'justify-center'"
+        <span
+          v-if="displayBadge"
+          class="rc-badge mb-1.5 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
         >
-          <h1 class="redirector-title whitespace-pre-line text-[20px] font-extrabold leading-snug tracking-tight">
-            {{ card.title || '未命名发行页' }}
-          </h1>
-          <span
-            v-if="card.badge"
-            class="rc-badge inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold"
-          >
-            {{ card.badge }}
-          </span>
-        </div>
+          {{ displayBadge }}
+        </span>
+
+        <h1 class="redirector-title whitespace-pre-line text-[20px] font-extrabold leading-snug tracking-tight">
+          {{ displayTitle || '未命名发行页' }}
+        </h1>
 
         <p
-          v-if="card.subtitle"
+          v-if="displaySubtitle"
           class="redirector-subtitle mt-1 text-[13px] font-medium opacity-80"
         >
-          {{ card.subtitle }}
+          {{ displaySubtitle }}
         </p>
 
         <p
-          v-if="card.bio"
+          v-if="displayBio"
           class="redirector-bio mt-2 text-xs leading-relaxed whitespace-pre-line opacity-80"
         >
-          {{ card.bio }}
+          {{ displayBio }}
         </p>
 
         <!-- Optional Compact Social Row -->
@@ -644,7 +762,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
         >
           <img
             :src="safeBannerUrl"
-            :alt="card.title || 'Banner'"
+            :alt="displayTitle || 'Banner'"
             class="size-full object-cover"
             loading="eager"
             decoding="async"
@@ -670,16 +788,16 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
               <template v-if="getSafeLinkLogo(link)">
                 <img
                   :src="getSafeLinkLogo(link)!"
-                  :alt="link.title"
+                  :alt="getLinkTitle(link)"
                   class="h-7 max-w-[155px] shrink-0 object-contain"
                   loading="lazy"
                   decoding="async"
                 >
                 <span
-                  v-if="link.badge"
+                  v-if="getLinkBadge(link)"
                   class="rc-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
                 >
-                  {{ link.badge }}
+                  {{ getLinkBadge(link) }}
                 </span>
               </template>
               <template v-else-if="getBrandLogoSvg(link)">
@@ -689,17 +807,17 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                     v-html="getBrandLogoSvg(link)"
                   />
                   <span
-                    v-if="link.subtitle"
+                    v-if="getLinkSubtitle(link)"
                     class="mt-0.5 block max-w-full truncate text-[11px] opacity-65"
                   >
-                    {{ link.subtitle }}
+                    {{ getLinkSubtitle(link) }}
                   </span>
                 </span>
                 <span
-                  v-if="link.badge"
+                  v-if="getLinkBadge(link)"
                   class="rc-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
                 >
-                  {{ link.badge }}
+                  {{ getLinkBadge(link) }}
                 </span>
               </template>
               <template v-else>
@@ -715,20 +833,20 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                 <span class="min-w-0 flex-1 text-left">
                   <span class="flex items-center gap-1.5">
                     <span class="truncate text-[15px] font-bold tracking-tight">
-                      {{ link.title }}
+                      {{ getLinkTitle(link) }}
                     </span>
                     <span
-                      v-if="link.badge"
+                      v-if="getLinkBadge(link)"
                       class="rc-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
                     >
-                      {{ link.badge }}
+                      {{ getLinkBadge(link) }}
                     </span>
                   </span>
                   <span
-                    v-if="link.subtitle"
+                    v-if="getLinkSubtitle(link)"
                     class="block truncate text-[11px] opacity-65"
                   >
-                    {{ link.subtitle }}
+                    {{ getLinkSubtitle(link) }}
                   </span>
                 </span>
               </template>
@@ -756,10 +874,10 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
 
       <!-- Floating Compact Legal / Copyright Footer -->
       <footer
-        v-if="card.footerText"
+        v-if="displayFooterText"
         class="redirector-footer mt-5 max-w-[92%] whitespace-pre-line text-center text-[11px] leading-relaxed"
       >
-        {{ card.footerText }}
+        {{ displayFooterText }}
       </footer>
     </div>
 
@@ -795,6 +913,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
             :spec="card.jsonSpec"
             :theme="theme"
             :is-dark="isDarkPreset"
+            :locale="activeLocale"
             :button-radius="buttonRadius"
             :is-compact="isCompact"
             :accent-color="card.theme?.accentColor"
@@ -819,7 +938,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                 <img
                   v-if="safeAvatarUrl"
                   :src="safeAvatarUrl"
-                  :alt="card.title"
+                  :alt="displayTitle"
                   class="redirector-avatar object-cover"
                   :class="isCompact ? 'size-16' : 'size-20'"
                   :style="avatarRingStyle"
@@ -845,30 +964,30 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                     class="redirector-title whitespace-pre-line font-bold tracking-tight"
                     :class="isCompact ? 'text-xl' : 'text-[22px] leading-tight'"
                   >
-                    {{ card.title || '未命名卡片' }}
+                    {{ displayTitle || '未命名卡片' }}
                   </h1>
                   <span
-                    v-if="card.badge"
+                    v-if="displayBadge"
                     class="rc-badge inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
                   >
-                    {{ card.badge }}
+                    {{ displayBadge }}
                   </span>
                 </div>
 
                 <p
-                  v-if="card.subtitle"
+                  v-if="displaySubtitle"
                   class="redirector-subtitle text-sm font-medium"
                 >
-                  {{ card.subtitle }}
+                  {{ displaySubtitle }}
                 </p>
               </div>
 
               <p
-                v-if="card.bio"
+                v-if="displayBio"
                 class="redirector-bio text-sm leading-relaxed whitespace-pre-line"
                 :class="isLeftAlign ? 'max-w-none' : 'max-w-sm'"
               >
-                {{ card.bio }}
+                {{ displayBio }}
               </p>
 
               <!-- Social Icon Bar -->
@@ -928,18 +1047,18 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                         v-html="getBrandLogoSvg(link, link.highlight)"
                       />
                       <span
-                        v-if="link.badge"
+                        v-if="getLinkBadge(link)"
                         class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
                         :class="link.highlight ? 'bg-white/20 text-white' : 'rc-badge'"
                       >
-                        {{ link.badge }}
+                        {{ getLinkBadge(link) }}
                       </span>
                     </span>
                     <span
-                      v-if="link.subtitle"
+                      v-if="getLinkSubtitle(link)"
                       class="mt-0.5 block truncate text-xs opacity-75"
                     >
-                      {{ link.subtitle }}
+                      {{ getLinkSubtitle(link) }}
                     </span>
                   </span>
                 </template>
@@ -951,7 +1070,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                     <img
                       v-if="getSafeLinkLogo(link)"
                       :src="getSafeLinkLogo(link)!"
-                      :alt="link.title"
+                      :alt="getLinkTitle(link)"
                       class="size-5 object-contain"
                     >
                     <UIcon
@@ -964,31 +1083,31 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
                   <span class="min-w-0 flex-1 text-left">
                     <span class="flex items-center gap-2">
                       <span class="truncate text-sm font-semibold leading-snug">
-                        {{ link.title }}
+                        {{ getLinkTitle(link) }}
                       </span>
                       <span
-                        v-if="link.badge"
+                        v-if="getLinkBadge(link)"
                         class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
                         :class="link.highlight ? 'bg-white/20 text-white' : 'rc-badge'"
                       >
-                        {{ link.badge }}
+                        {{ getLinkBadge(link) }}
                       </span>
                     </span>
                     <span
-                      v-if="link.subtitle"
+                      v-if="getLinkSubtitle(link)"
                       class="mt-0.5 block truncate text-xs opacity-75"
                     >
-                      {{ link.subtitle }}
+                      {{ getLinkSubtitle(link) }}
                     </span>
                   </span>
                 </template>
 
                 <span
-                  v-if="link.actionText"
+                  v-if="getStandardLinkActionLabel(link)"
                   class="shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold"
                   :class="link.highlight ? 'bg-white/20 text-white' : 'rc-sl-cta'"
                 >
-                  {{ link.actionText }}
+                  {{ getStandardLinkActionLabel(link) }}
                 </span>
                 <UIcon
                   v-else
@@ -1007,10 +1126,10 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
 
             <!-- Footer -->
             <footer
-              v-if="card.footerText"
+              v-if="displayFooterText"
               class="redirector-footer mt-7 whitespace-pre-line text-center text-xs"
             >
-              {{ card.footerText }}
+              {{ displayFooterText }}
             </footer>
           </template>
         </div>
@@ -1040,6 +1159,12 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
   background: var(--rc-badge-bg);
   color: var(--rc-badge-text);
   border: 1px solid var(--rc-badge-border);
+}
+
+.rc-lang-pill {
+  background: var(--rc-social-bg);
+  color: var(--rc-title);
+  border: 1px solid var(--rc-social-border);
 }
 
 .rc-social-btn {

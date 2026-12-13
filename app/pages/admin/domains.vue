@@ -18,7 +18,8 @@ import {
 import { extractErrorMessage, type EnrichedDomainItem } from '~/composables/useAdminState'
 
 definePageMeta({ layout: 'admin' })
-useHead({ title: '域名与部署 · Redirector' })
+const { t } = useAdminI18n()
+useHead({ title: computed(() => `${t('domains.title')} · Redirector`) })
 
 const toast = useToast()
 const {
@@ -297,13 +298,13 @@ async function handleTriggerPublish(domain: string) {
 <template>
   <UDashboardPanel id="admin-domains">
     <template #header>
-      <UDashboardNavbar title="多域名与 Deploy Hook">
+      <UDashboardNavbar :title="t('domains.title')">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
           <UButton
-            label="添加域名"
+            :label="t('domains.addDomain')"
             icon="i-lucide-plus"
             color="primary"
             size="sm"
@@ -329,7 +330,7 @@ async function handleTriggerPublish(domain: string) {
           <template v-if="!hasDirectDeploy" #actions>
             <UButton
               to="/admin/settings"
-              label="配置一键部署 Token"
+              :label="t('domains.configToken')"
               icon="i-lucide-settings"
               color="primary"
               size="xs"
@@ -342,7 +343,7 @@ async function handleTriggerPublish(domain: string) {
           class="rounded-2xl border border-dashed border-default bg-elevated/60 p-10 text-center"
         >
           <p class="text-sm text-muted">
-            尚未登记任何域名，点击右上角「添加域名」开始配置。
+            {{ t('domains.emptyHint') }}
           </p>
         </div>
 
@@ -365,14 +366,14 @@ async function handleTriggerPublish(domain: string) {
                       color="primary"
                       variant="soft"
                       size="xs"
-                      label="当前选中"
+                      :label="t('domains.selected')"
                     />
                     <UBadge
                       v-if="item.hasUnpublishedChanges"
                       color="warning"
                       variant="subtle"
                       size="xs"
-                      label="待发布"
+                      :label="t('badge.unpublished')"
                     />
                   </div>
                   <p class="mt-0.5 text-xs text-muted">

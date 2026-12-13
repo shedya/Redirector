@@ -6,14 +6,17 @@ import {
 } from '~~/shared/utils/analytics'
 
 const route = useRoute()
-const slug = computed(() => String(route.params.slug || '').toLowerCase())
+const slug = computed(() => String(route.params.slug || ''))
 
 const { data: snapshot } = await useFetch<BuildSnapshot>('/api/_build/snapshot', {
   key: 'build-snapshot',
 })
 
 const card = computed(() => {
-  return snapshot.value?.cards.find(c => c.enabled && c.slug === slug.value) ?? null
+  const target = slug.value
+  return snapshot.value?.cards.find(
+    c => c.enabled && (c.slug === target || c.slug.toLowerCase() === target.toLowerCase()),
+  ) ?? null
 })
 
 if (!card.value) {

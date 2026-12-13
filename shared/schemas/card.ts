@@ -9,6 +9,7 @@ import {
   optionalSafeUrlSchema,
   validateRedirectTarget,
 } from './common'
+import { PUBLIC_LOCALES, type PublicLocale } from '../utils/i18n'
 
 export const cardThemePresetSchema = z.enum([
   'minimal',
@@ -200,6 +201,50 @@ export const cardAnalyticsSchema = z.object({
   enableWebAnalytics: z.boolean().default(true),
 })
 
+export const cardPublicLocaleSchema = z.enum(PUBLIC_LOCALES)
+
+export const cardLinkLocaleOverrideSchema = z.object({
+  title: z.string().trim().max(80).optional(),
+  subtitle: z.string().trim().max(140).optional(),
+  actionText: z.string().trim().max(24).optional(),
+  badge: z.string().trim().max(24).optional(),
+})
+
+export const cardLocaleOverrideSchema = z.object({
+  title: z.string().trim().max(160).optional(),
+  subtitle: z.string().trim().max(160).optional(),
+  bio: z.string().trim().max(400).optional(),
+  badge: z.string().trim().max(32).optional(),
+  footerText: z.string().trim().max(240).optional(),
+  links: z.record(z.string().max(64), cardLinkLocaleOverrideSchema).optional(),
+})
+
+export const cardI18nSchema = z.object({
+  autoDetect: z.boolean().optional().default(true),
+  defaultLocale: cardPublicLocaleSchema.optional().default('zh-CN'),
+  showLanguageSwitcher: z.boolean().optional().default(true),
+  translations: z.partialRecord(cardPublicLocaleSchema, cardLocaleOverrideSchema).optional().default({}),
+})
+
+export type CardLinkLocaleOverride = z.infer<typeof cardLinkLocaleOverrideSchema>
+export type CardLocaleOverride = z.infer<typeof cardLocaleOverrideSchema>
+export type CardI18nConfig = z.infer<typeof cardI18nSchema>
+
+export function createDefaultCardI18n(defaultLocale: PublicLocale = 'zh-CN'): CardI18nConfig {
+  return {
+    autoDetect: true,
+    defaultLocale,
+    showLanguageSwitcher: true,
+    translations: {},
+  }
+}
+
+export function resolveCardI18n(input?: Partial<CardI18nConfig> | null): CardI18nConfig {
+  if (!input) return createDefaultCardI18n()
+  const parsed = cardI18nSchema.safeParse(input)
+  return parsed.success ? parsed.data : createDefaultCardI18n()
+}
+
 export const cardBaseObjectSchema = z.object({
   slug: cardSlugSchema,
   enabled: z.boolean().default(true),
@@ -214,6 +259,7 @@ export const cardBaseObjectSchema = z.object({
   socials: z.array(cardSocialItemSchema).max(12).default([]),
   links: z.array(cardLinkItemSchema).max(50).default([]),
   jsonSpec: cardJsonSpecSchema.optional(),
+  i18n: cardI18nSchema.optional(),
   seo: cardSeoSchema.default({
     metaTitle: '',
     metaDescription: '',

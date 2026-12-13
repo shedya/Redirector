@@ -14,7 +14,9 @@ import {
 } from '~~/shared/json-render/card-catalog'
 import {
   cardInputSchema,
+  createDefaultCardI18n,
   createDefaultCardTheme,
+  resolveCardI18n,
   type CardBackgroundType,
   type CardConfig,
   type CardLinkItem,
@@ -37,11 +39,17 @@ import {
   SOCIAL_PLATFORM_META,
 } from '~~/shared/utils/card-themes'
 import { HistoryStack } from '~~/shared/utils/history-stack'
+import {
+  PUBLIC_LOCALES,
+  PUBLIC_LOCALE_META,
+  type PublicLocale,
+} from '~~/shared/utils/i18n'
 import { generateRandomSlug } from '~~/shared/utils/random-slug'
 import { extractErrorMessage } from '~/composables/useAdminState'
 
 definePageMeta({ layout: 'admin' })
-useHead({ title: '聚合卡片页编辑 · Redirector' })
+const { t } = useAdminI18n()
+useHead({ title: computed(() => `${t('cards.title')} · Redirector`) })
 
 const toast = useToast()
 const {
@@ -63,6 +71,28 @@ const jsonSpecText = ref('')
 const jsonSpecError = ref<string | null>(null)
 const jsonSpecIssues = ref<CardSpecValidationIssue[]>([])
 const showCatalogDocs = ref(false)
+const previewLocale = ref<PublicLocale | undefined>(undefined)
+const i18nEditLocale = ref<PublicLocale>('en')
+
+const publicLocaleItems = PUBLIC_LOCALES.map(loc => ({
+  label: `${PUBLIC_LOCALE_META[loc].label} (${loc})`,
+  value: loc,
+}))
+
+const previewLocaleItems = [
+  { label: 'Auto', value: '__auto__' },
+  ...PUBLIC_LOCALES.map(loc => ({
+    label: PUBLIC_LOCALE_META[loc].label,
+    value: loc,
+  })),
+]
+
+const selectedPreviewLocale = computed({
+  get: () => previewLocale.value ?? '__auto__',
+  set: (val: string) => {
+    previewLocale.value = val === '__auto__' ? undefined : (val as PublicLocale)
+  },
+})
 
 function createEmptyCard(): CardConfig {
   const now = new Date().toISOString()
@@ -99,6 +129,7 @@ function createEmptyCard(): CardConfig {
       },
     ],
     jsonSpec: undefined,
+    i18n: createDefaultCardI18n(),
     seo: {
       metaTitle: '',
       metaDescription: '',
@@ -278,17 +309,77 @@ const audioPreviewTitle = computed({
   },
 })
 
+function ensureDraftI18n() {
+  if (!draft.value.i18n) {
+    draft.value.i18n = createDefaultCardI18n()
+  }
+  if (!draft.value.i18n.translations) {
+    draft.value.i18n.translations = {}
+  }
+  return draft.value.i18n
+}
+
+const i18nAutoDetect = computed({
+  get: () => draft.value.i18n?.autoDetect ?? true,
+  set: (val: boolean) => {
+    ensureDraftI18n().autoDetect = val
+  },
+})
+
+const i18nShowSwitcher = computed({
+  get: () => draft.value.i18n?.showLanguageSwitcher ?? true,
+  set: (val: boolean) => {
+    ensureDraftI18n().showLanguageSwitcher = val
+  },
+})
+
+const i18nDefaultLocale = computed({
+  get: () => draft.value.i18n?.defaultLocale ?? 'zh-CN',
+  set: (val: PublicLocale) => {
+    ensureDraftI18n().defaultLocale = val
+  },
+})
+
+function makeI18nFieldComputed(field: 'title' | 'subtitle' | 'bio' | 'badge' | 'footerText') {
+  return computed({
+    get: () => draft.value.i18n?.translations?.[i18nEditLocale.value]?.[field] ?? '',
+    set: (val: string) => {
+      const cfg = ensureDraftI18n()
+      const loc = i18nEditLocale.value
+      const current = { ...(cfg.translations[loc] ?? {}) }
+      if (val.trim()) {
+        current[field] = val
+      }
+      else {
+        delete current[field]
+      }
+      if (Object.keys(current).length === 0) {
+        delete cfg.translations[loc]
+      }
+      else {
+        cfg.translations[loc] = current
+      }
+    },
+  })
+}
+
+const i18nFieldTitle = makeI18nFieldComputed('title')
+const i18nFieldSubtitle = makeI18nFieldComputed('subtitle')
+const i18nFieldBadge = makeI18nFieldComputed('badge')
+const i18nFieldBio = makeI18nFieldComputed('bio')
+const i18nFieldFooter = makeI18nFieldComputed('footerText')
+
 const editorTabs = computed(() => [
-  { label: '基础信息', value: 'basic', icon: 'i-lucide-user' },
+  { label: t('cards.tabProfile'), value: 'basic', icon: 'i-lucide-user' },
   {
-    label: draft.value.renderMode === 'json-render' ? '自由布局 · JSON' : '自由布局 (JSON)',
+    label: t('cards.tabJson'),
     value: 'json',
     icon: 'i-lucide-blocks',
   },
-  { label: '链接列表', value: 'links', icon: 'i-lucide-link' },
+  { label: t('cards.tabLinks'), value: 'links', icon: 'i-lucide-link' },
   { label: '社交图标', value: 'socials', icon: 'i-lucide-share-2' },
-  { label: '外观主题', value: 'theme', icon: 'i-lucide-palette' },
-  { label: 'SEO 与统计', value: 'seo', icon: 'i-lucide-search' },
+  { label: t('cards.tabTheme'), value: 'theme', icon: 'i-lucide-palette' },
+  { label: t('cards.tabSeo'), value: 'seo', icon: 'i-lucide-languages' },
 ])
 
 const jsonElementCount = computed(() => {
@@ -718,6 +809,7 @@ function selectCard(card: CardConfig, options: { preserveHistory?: boolean } = {
     title: cloned.audioPreview?.title ?? '',
     artist: cloned.audioPreview?.artist ?? '',
   }
+  cloned.i18n = resolveCardI18n(cloned.i18n)
   cloned.links = (cloned.links ?? []).map(link => ({
     ...link,
     brandLogo: link.brandLogo ?? '',
@@ -993,7 +1085,7 @@ async function deleteCurrentCard() {
 <template>
   <UDashboardPanel id="admin-cards">
     <template #header>
-      <UDashboardNavbar title="聚合卡片页编辑器">
+      <UDashboardNavbar :title="t('cards.title')">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -1002,13 +1094,13 @@ async function deleteCurrentCard() {
           <div class="flex items-center gap-2">
             <div class="inline-flex items-center rounded-lg border border-default bg-default/60 p-0.5">
               <UButton
-                :label="undoCount > 0 ? `撤回 (${undoCount})` : '撤回'"
+                :label="undoCount > 0 ? `${t('common.undo')} (${undoCount})` : t('common.undo')"
                 icon="i-lucide-undo-2"
                 color="neutral"
                 variant="ghost"
                 size="xs"
                 :disabled="!activeDomain || !canUndo"
-                title="撤回上一步修改 (Ctrl/⌘ + Z)"
+                title="Ctrl/⌘ + Z"
                 @click="undoDraft"
               />
               <span class="mx-0.5 h-3.5 w-px bg-default" aria-hidden="true" />
@@ -1017,14 +1109,14 @@ async function deleteCurrentCard() {
                 color="neutral"
                 variant="ghost"
                 size="xs"
-                aria-label="重做"
+                :aria-label="t('common.redo')"
                 :disabled="!activeDomain || !canRedo"
-                :title="redoCount > 0 ? `重做 (${redoCount} 步 · Ctrl/⌘ + Shift + Z)` : '重做 (Ctrl/⌘ + Shift + Z)'"
+                :title="redoCount > 0 ? `${t('common.redo')} (${redoCount} · Ctrl/⌘ + Shift + Z)` : `${t('common.redo')} (Ctrl/⌘ + Shift + Z)`"
                 @click="redoDraft"
               />
             </div>
             <UButton
-              label="AI 提示词"
+              :label="t('cards.aiPrompt')"
               icon="i-lucide-sparkles"
               color="primary"
               variant="soft"
@@ -1033,7 +1125,7 @@ async function deleteCurrentCard() {
               @click="openPromptModal()"
             />
             <UButton
-              label="大窗预览"
+              :label="t('cards.fullPreview')"
               icon="i-lucide-maximize-2"
               color="neutral"
               variant="outline"
@@ -1042,7 +1134,7 @@ async function deleteCurrentCard() {
               @click="cardPreviewModalOpen = true"
             />
             <UButton
-              label="新建卡片"
+              :label="t('cards.newCard')"
               icon="i-lucide-plus"
               color="neutral"
               variant="outline"
@@ -1052,7 +1144,7 @@ async function deleteCurrentCard() {
             />
             <UButton
               v-if="selectedOriginalSlug"
-              label="删除"
+              :label="t('common.delete')"
               icon="i-lucide-trash-2"
               color="error"
               variant="soft"
@@ -1061,7 +1153,7 @@ async function deleteCurrentCard() {
               @click="deleteCurrentCard"
             />
             <UButton
-              label="保存卡片到 D1"
+              :label="t('common.saveD1')"
               icon="i-lucide-save"
               color="primary"
               size="sm"
@@ -1071,7 +1163,7 @@ async function deleteCurrentCard() {
             />
             <UButton
               v-if="activeDomainItem?.hasUnpublishedChanges"
-              label="发布上线"
+              :label="t('common.publishChanges')"
               icon="i-lucide-rocket"
               color="neutral"
               variant="outline"
@@ -2246,8 +2338,109 @@ async function deleteCurrentCard() {
                 </div>
               </template>
 
-              <!-- SEO & Analytics -->
+              <!-- SEO, i18n & Analytics -->
               <template v-else>
+                <!-- Multi-Language (i18n) Config -->
+                <div class="space-y-4 rounded-xl border border-primary/25 bg-primary/5 p-4">
+                  <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                      <UIcon name="i-lucide-languages" class="size-4 text-primary" />
+                      <p class="text-xs font-semibold text-highlighted">
+                        {{ t('cards.i18nTitle') }}
+                      </p>
+                    </div>
+                    <p class="text-xs leading-relaxed text-muted">
+                      {{ t('cards.i18nDesc') }}
+                    </p>
+                  </div>
+
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <UCheckbox
+                      v-model="i18nAutoDetect"
+                      :label="t('cards.i18nAutoDetect')"
+                    />
+                    <UCheckbox
+                      v-model="i18nShowSwitcher"
+                      :label="t('cards.i18nShowSwitcher')"
+                    />
+                  </div>
+
+                  <UFormField :label="t('cards.i18nDefaultLocale')">
+                    <USelect
+                      v-model="i18nDefaultLocale"
+                      :items="publicLocaleItems"
+                      value-key="value"
+                      label-key="label"
+                      size="sm"
+                      class="w-full sm:w-64"
+                    />
+                  </UFormField>
+
+                  <div class="space-y-3 border-t border-primary/15 pt-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <p class="text-xs font-medium text-highlighted">
+                        {{ t('cards.i18nEditLocale') }}
+                      </p>
+                      <div class="flex flex-wrap items-center gap-1">
+                        <UButton
+                          v-for="loc in PUBLIC_LOCALES"
+                          :key="loc"
+                          type="button"
+                          size="xs"
+                          :label="PUBLIC_LOCALE_META[loc].label"
+                          :color="i18nEditLocale === loc ? 'primary' : 'neutral'"
+                          :variant="i18nEditLocale === loc ? 'solid' : 'outline'"
+                          @click="i18nEditLocale = loc; previewLocale = loc"
+                        />
+                      </div>
+                    </div>
+
+                    <div class="grid gap-3 sm:grid-cols-2">
+                      <UFormField :label="t('cards.i18nFieldTitle')">
+                        <UInput
+                          v-model="i18nFieldTitle"
+                          :placeholder="draft.title"
+                          size="sm"
+                          class="w-full"
+                        />
+                      </UFormField>
+                      <UFormField :label="t('cards.i18nFieldBadge')">
+                        <UInput
+                          v-model="i18nFieldBadge"
+                          :placeholder="draft.badge || 'Single / Album'"
+                          size="sm"
+                          class="w-full"
+                        />
+                      </UFormField>
+                      <UFormField :label="t('cards.i18nFieldSubtitle')" class="sm:col-span-2">
+                        <UInput
+                          v-model="i18nFieldSubtitle"
+                          :placeholder="draft.subtitle || 'Choose music service'"
+                          size="sm"
+                          class="w-full"
+                        />
+                      </UFormField>
+                      <UFormField :label="t('cards.i18nFieldBio')" class="sm:col-span-2">
+                        <UTextarea
+                          v-model="i18nFieldBio"
+                          :rows="2"
+                          :placeholder="draft.bio || ''"
+                          size="sm"
+                          class="w-full"
+                        />
+                      </UFormField>
+                      <UFormField :label="t('cards.i18nFieldFooter')" class="sm:col-span-2">
+                        <UInput
+                          v-model="i18nFieldFooter"
+                          :placeholder="draft.footerText || ''"
+                          size="sm"
+                          class="w-full"
+                        />
+                      </UFormField>
+                    </div>
+                  </div>
+                </div>
+
                 <UFormField label="自定义网页标题 (metaTitle)" hint="留空使用卡片标题">
                   <UInput v-model="draft.seo.metaTitle" placeholder="SEO / 社媒分享卡片标题" class="w-full" />
                 </UFormField>
@@ -2288,6 +2481,14 @@ async function deleteCurrentCard() {
                     {{ activeDomain }}/{{ draft.slug || 'slug' }}
                   </span>
                 </div>
+                <USelect
+                  v-model="selectedPreviewLocale"
+                  :items="previewLocaleItems"
+                  value-key="value"
+                  label-key="label"
+                  size="xs"
+                  class="w-24 shrink-0"
+                />
                 <button
                   type="button"
                   title="放大预览（支持桌面 / 手机视口切换）"
@@ -2298,7 +2499,7 @@ async function deleteCurrentCard() {
                 </button>
               </div>
               <div class="max-h-[640px] overflow-y-auto">
-                <CardRenderer :card="draft" preview />
+                <CardRenderer :card="draft" :forced-locale="previewLocale" preview />
               </div>
             </div>
           </aside>
@@ -2438,13 +2639,13 @@ async function deleteCurrentCard() {
       <UModal
         v-model:open="cardPreviewModalOpen"
         :title="`聚合卡片实时预览 · /${draft.slug || 'slug'}`"
-        description="切换手机 / 桌面视口与主题，实时验证静态预渲染最终效果。"
+        description="切换手机 / 桌面视口、语言与主题，实时验证静态预渲染最终效果。"
         :ui="{ content: 'sm:max-w-5xl' }"
       >
         <template #body>
           <div class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="flex items-center gap-1.5">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <UButton
                   type="button"
                   label="手机视口 (390px)"
@@ -2462,6 +2663,15 @@ async function deleteCurrentCard() {
                   :color="cardPreviewViewport === 'desktop' ? 'primary' : 'neutral'"
                   :variant="cardPreviewViewport === 'desktop' ? 'solid' : 'outline'"
                   @click="cardPreviewViewport = 'desktop'"
+                />
+                <USelect
+                  v-model="selectedPreviewLocale"
+                  :items="previewLocaleItems"
+                  value-key="value"
+                  label-key="label"
+                  icon="i-lucide-languages"
+                  size="xs"
+                  class="w-32"
                 />
                 <UBadge
                   :color="draft.renderMode === 'json-render' ? 'primary' : 'neutral'"
@@ -2493,6 +2703,7 @@ async function deleteCurrentCard() {
                 <div class="max-h-[70vh] overflow-y-auto">
                   <CardRenderer
                     :card="draft"
+                    :forced-locale="previewLocale"
                     preview
                     :full-width="cardPreviewViewport === 'desktop'"
                   />

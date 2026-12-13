@@ -7,6 +7,7 @@ defineProps<{
 
 const toast = useToast()
 const { mcpStatus, refreshAuthSession } = useAdminState()
+const { t } = useAdminI18n()
 
 const open = ref(false)
 const generating = ref(false)
@@ -153,22 +154,22 @@ async function revokeToken() {
             :class="isReady ? 'bg-success' : mcpStatus.enabled ? 'bg-warning' : 'bg-neutral-400'"
           />
           <UIcon name="i-lucide-bot" class="size-3.5 text-primary" />
-          <span v-if="!collapsed" class="text-xs font-medium">远程 MCP</span>
+          <span v-if="!collapsed" class="text-xs font-medium">{{ t('mcp.label') }}</span>
         </span>
         <UBadge
           v-if="!collapsed"
           :color="isReady ? 'success' : mcpStatus.enabled ? 'warning' : 'neutral'"
           variant="soft"
           size="xs"
-          :label="isReady ? '已就绪' : mcpStatus.enabled ? '待配 Token' : '已关闭'"
+          :label="isReady ? t('mcp.ready') : mcpStatus.enabled ? t('mcp.pendingToken') : t('mcp.disabled')"
         />
       </UButton>
     </UTooltip>
 
     <UModal
       v-model:open="open"
-      title="Redirector 远程 MCP 服务（Streamable HTTP）"
-      description="标准无状态 MCP 2025-03-26 接口，可直接接入 Cursor、Claude Code、Antigravity、Windsurf 等所有主流 AI 客户端，公开短链域名依然 0 额度消耗。"
+      :title="t('mcp.modalTitle')"
+      :description="t('mcp.modalDesc')"
       :ui="{ content: 'sm:max-w-2xl' }"
     >
       <template #body>

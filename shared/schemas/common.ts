@@ -56,7 +56,7 @@ export const RESERVED_CARD_SLUGS = new Set([
 ])
 
 const DOMAIN_REGEX = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
-const CARD_SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
+const CARD_SLUG_REGEX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$/
 const WHITESPACE_OR_CONTROL_REGEX = /[\s\r\n\t\x00-\x1f\x7f]/
 const PLACEHOLDER_REGEX = /:([A-Za-z]\w*)/g
 
@@ -173,11 +173,10 @@ export const domainSchema = z
 export const cardSlugSchema = z
   .string()
   .trim()
-  .toLowerCase()
   .refine(val => CARD_SLUG_REGEX.test(val), {
-    message: 'Slug 仅支持小写字母、数字和短横线（1-64 字符，不能以短横线开头或结尾）',
+    message: 'Slug 仅支持字母（区分大小写）、数字和短横线（1-64 字符，不能以短横线开头或结尾）',
   })
-  .refine(val => !RESERVED_CARD_SLUGS.has(val), {
+  .refine(val => !RESERVED_CARD_SLUGS.has(val.toLowerCase()), {
     message: '该 Slug 为系统保留名称，请更换',
   })
 
