@@ -429,6 +429,64 @@ describe('static-site-renderer', () => {
     expect(html).not.toContain('aria-label="Spotify"')
   })
 
+  it('renders Smart Link MediaHero + ServiceList + ServiceRow inside json-render mode with auto cover-blur and audio player', () => {
+    const jsonCard = makeSampleCard({
+      slug: 'jr-release',
+      renderMode: 'json-render',
+      avatarUrl: undefined,
+      theme: cardThemeSchema.parse({
+        preset: 'minimal',
+        surfaceStyle: 'frameless',
+        backgroundType: 'preset',
+      }),
+      jsonSpec: {
+        root: 'root',
+        elements: {
+          root: { type: 'Stack', props: { direction: 'vertical', gap: 'md', align: 'stretch' }, children: ['hero', 'services'] },
+          hero: {
+            type: 'MediaHero',
+            props: {
+              coverUrl: 'https://cdn.example.com/jr-cover.jpg',
+              title: 'Release One',
+              subtitle: '选择收听平台',
+              audioUrl: 'https://cdn.example.com/jr-clip.mp3',
+              audioArtist: 'Artist',
+              audioTitle: 'Clip',
+              align: 'center',
+            },
+            children: [],
+          },
+          services: {
+            type: 'ServiceList',
+            props: { variant: 'card' },
+            children: ['s1', 's2'],
+          },
+          s1: {
+            type: 'ServiceRow',
+            props: { title: 'Apple Music', url: 'https://music.apple.com', brandLogo: 'apple-music', actionText: '播放' },
+            children: [],
+          },
+          s2: {
+            type: 'ServiceRow',
+            props: { title: 'TIDAL', url: 'https://tidal.com', brandLogo: 'tidal', actionText: '播放' },
+            children: [],
+          },
+        },
+      },
+    })
+
+    const html = renderStaticCardHtml(jsonCard, { domain: 'btw.cx' })
+    expect(html).toContain('class="jr-media-hero"')
+    expect(html).toContain('class="jr-service-list jr-sl-card"')
+    expect(html).toContain('https://cdn.example.com/jr-cover.jpg')
+    expect(html).toContain('filter:blur(36px) saturate(1.22)')
+    expect(html).toContain('data-r-audio-box="1"')
+    expect(html).toContain('https://cdn.example.com/jr-clip.mp3')
+    expect(html).toContain('aria-label="Apple Music"')
+    expect(html).toContain('aria-label="TIDAL"')
+    expect(html).toContain('querySelectorAll("[data-r-audio-box]")')
+  })
+
   it('builds Direct Upload bundles correctly for all 5 homeModes and customPages copy', () => {
     const card = makeSampleCard()
 

@@ -240,7 +240,54 @@ describe('json-render card catalog & validation', () => {
     const skillMarkdown = buildCardAiPrompt({ mode: 'skill' })
     expect(skillMarkdown).toContain('name: redirector-card-json-render')
     expect(skillMarkdown).toContain('受控组件白名单')
+    expect(skillMarkdown).toContain('MediaHero')
+    expect(skillMarkdown).toContain('ServiceList')
+    expect(skillMarkdown).toContain('ServiceRow')
     expect(skillMarkdown).toContain(CARD_SKILL_RAW_URL)
+  })
+
+  it('supports Smart Link MediaHero, ServiceList, and ServiceRow in json-render conversion and extraction', () => {
+    const spec = cardToJsonRenderSpec({
+      title: 'Album Release\nDeluxe Edition',
+      subtitle: '选择收听平台',
+      avatarUrl: 'https://cdn.example.com/album.jpg',
+      audioPreview: {
+        url: 'https://cdn.example.com/clip.mp3',
+        artist: 'Artist',
+        title: 'Track 01',
+      },
+      theme: { layout: 'smartlink' },
+      links: [
+        {
+          id: 'l1',
+          title: 'Apple Music',
+          url: 'https://music.apple.com/1',
+          brandLogo: 'apple-music',
+          actionText: '播放',
+          enabled: true,
+        },
+        {
+          id: 'l2',
+          title: 'Spotify',
+          url: 'https://open.spotify.com/1',
+          brandLogo: 'spotify',
+          actionText: '播放',
+          enabled: true,
+        },
+      ],
+      footerText: '© Studio',
+    })
+
+    const checked = validateCardJsonSpec(spec)
+    expect(checked.valid).toBe(true)
+    expect(spec.elements.hero?.type).toBe('MediaHero')
+    expect(spec.elements.services?.type).toBe('ServiceList')
+    expect(spec.elements['service-1']?.type).toBe('ServiceRow')
+
+    const extracted = extractLinksFromJsonSpec(checked.spec!)
+    expect(extracted.links).toHaveLength(2)
+    expect(extracted.links[0]?.title).toBe('Apple Music')
+    expect(extracted.links[1]?.title).toBe('Spotify')
   })
 
   it('smartly parses AI responses from Markdown fences, wrapped jsonSpec, and JSONL patches', () => {

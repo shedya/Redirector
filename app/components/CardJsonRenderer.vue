@@ -6,7 +6,10 @@ import {
   validateCardJsonSpec,
   type CardJsonSpec,
 } from '~~/shared/json-render/card-catalog'
-import type { CardThemeMeta } from '~~/shared/utils/card-themes'
+import {
+  CARD_THEME_PALETTES,
+  type CardThemeMeta,
+} from '~~/shared/utils/card-themes'
 import {
   CARD_JSON_CONTEXT_KEY,
   createCardJsonRegistry,
@@ -16,6 +19,7 @@ import {
 const props = withDefaults(defineProps<{
   spec: CardJsonSpec
   theme: CardThemeMeta
+  isDark?: boolean
   buttonRadius: string
   isCompact?: boolean
   accentColor?: string
@@ -23,6 +27,7 @@ const props = withDefaults(defineProps<{
   preview?: boolean
   onLinkClick?: (event: MouseEvent, url: string, title: string) => void
 }>(), {
+  isDark: undefined,
   isCompact: false,
   preview: false,
 })
@@ -48,6 +53,7 @@ const validated = computed(() => validateCardJsonSpec(props.spec))
 
 const renderContext = computed<CardJsonRenderContext>(() => ({
   theme: props.theme,
+  isDark: props.isDark ?? CARD_THEME_PALETTES[props.theme.id]?.isDark ?? false,
   buttonRadius: props.buttonRadius,
   isCompact: props.isCompact,
   accentColor: props.accentColor,
@@ -171,3 +177,45 @@ const actionHandlers = {
     </div>
   </div>
 </template>
+
+<style scoped>
+:deep(.rc-badge) {
+  background: var(--rc-badge-bg);
+  color: var(--rc-badge-text);
+  border: 1px solid var(--rc-badge-border);
+}
+
+:deep(.rc-sl-row) {
+  color: var(--rc-title);
+}
+
+:deep(.rc-sl-row + .rc-sl-row) {
+  border-top: 1px solid var(--rc-sl-divider);
+}
+
+:deep(.rc-sl-row:hover) {
+  background: var(--rc-sl-row-hover);
+}
+
+:deep(.rc-sl-cta) {
+  background: var(--rc-sl-cta-bg);
+  color: var(--rc-sl-cta-text);
+}
+
+:deep(.rc-sl-row:hover .rc-sl-cta:not(.is-highlight)) {
+  background: var(--rc-sl-cta-hover);
+}
+
+:deep(.rc-sl-cta.is-highlight) {
+  background: var(--rc-hl-bg);
+  color: var(--rc-hl-text);
+}
+
+:deep(.rc-brand-wordmark svg) {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+}
+</style>
+

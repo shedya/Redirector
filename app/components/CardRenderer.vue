@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CSSProperties } from 'vue'
+import { extractMediaHeroCoverUrl } from '~~/shared/json-render/card-catalog'
 import {
   sanitizeCardCustomCss,
   type CardButtonHover,
@@ -58,6 +59,9 @@ const isJsonRenderMode = computed(() => props.card.renderMode === 'json-render' 
 const enabledLinks = computed(() => (props.card.links ?? []).filter(l => l.enabled))
 
 const safeAvatarUrl = computed(() => sanitizeCardImageUrl(props.card.avatarUrl))
+const safeJsonHeroCoverUrl = computed(() =>
+  isJsonRenderMode.value ? sanitizeCardImageUrl(extractMediaHeroCoverUrl(props.card.jsonSpec)) : null,
+)
 const safeBannerUrl = computed(() => sanitizeCardImageUrl(props.card.theme?.bannerImageUrl))
 const backgroundType = computed(() => props.card.theme?.backgroundType ?? 'preset')
 const safeBgColor = computed(() => sanitizeCardHexColor(props.card.theme?.backgroundColor))
@@ -66,12 +70,15 @@ const safeBgImageUrl = computed(() => sanitizeCardImageUrl(props.card.theme?.bac
 
 const isCoverBlurMode = computed(() =>
   backgroundType.value === 'cover-blur'
-  || (isSmartLink.value && backgroundType.value === 'preset' && Boolean(safeAvatarUrl.value)),
+  || (isSmartLink.value && backgroundType.value === 'preset' && Boolean(safeAvatarUrl.value))
+  || (isJsonRenderMode.value && backgroundType.value === 'preset' && Boolean(safeJsonHeroCoverUrl.value)),
 )
 
 const effectiveBgImageUrl = computed(() => {
   if (backgroundType.value === 'image') return safeBgImageUrl.value
-  if (isCoverBlurMode.value) return safeAvatarUrl.value || safeBannerUrl.value || safeBgImageUrl.value
+  if (isCoverBlurMode.value) {
+    return safeJsonHeroCoverUrl.value || safeAvatarUrl.value || safeBannerUrl.value || safeBgImageUrl.value
+  }
   return null
 })
 
@@ -477,7 +484,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
       aria-hidden="true"
     />
 
-    <!-- SMART LINK (Linkfire-style Media Release Layout) -->
+    <!-- SMART LINK (Media Release Layout) -->
     <div
       v-if="isSmartLink"
       class="redirector-card-shell relative z-10 mx-auto flex w-full flex-col items-center"
@@ -565,7 +572,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
         </template>
       </div>
 
-      <!-- Floating Editorial Title & Subtitle (Above the White Service List) -->
+      <!-- Floating Editorial Title & Subtitle (Above the Service List) -->
       <header
         class="mt-4 w-full px-2"
         :class="isLeftAlign ? 'text-left' : 'text-center'"
@@ -625,7 +632,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
         </div>
       </header>
 
-      <!-- Unified Service List Card (Linkfire Clean Divider Style) -->
+      <!-- Unified Service List Card (Clean Divider Style) -->
       <main
         class="redirector-card mt-5 w-full overflow-hidden transition-all"
         :style="cardInlineStyle"
@@ -787,6 +794,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
             v-if="isJsonRenderMode && card.jsonSpec"
             :spec="card.jsonSpec"
             :theme="theme"
+            :is-dark="isDarkPreset"
             :button-radius="buttonRadius"
             :is-compact="isCompact"
             :accent-color="card.theme?.accentColor"

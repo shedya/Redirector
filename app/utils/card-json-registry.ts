@@ -1,7 +1,10 @@
 import { defineRegistry } from '@json-render/vue'
 import {
+  computed,
+  defineComponent,
   h,
   inject,
+  ref,
   type Component,
   type ComputedRef,
   type InjectionKey,
@@ -9,14 +12,18 @@ import {
   type VNode,
 } from 'vue'
 import { cardRenderCatalog } from '~~/shared/json-render/card-catalog'
+import { findBrandIconMeta, getBrandIconColor } from '~~/shared/utils/brand-icons'
+import { getBrandLogoEntry, renderBrandLogoSvg } from '~~/shared/utils/brand-logos'
 import {
   CARD_THEMES,
   SOCIAL_PLATFORM_META,
+  sanitizeCardImageUrl,
   type CardThemeMeta,
 } from '~~/shared/utils/card-themes'
 
 export interface CardJsonRenderContext {
   theme: CardThemeMeta
+  isDark: boolean
   buttonRadius: string
   isCompact: boolean
   accentColor?: string
@@ -31,6 +38,7 @@ export const CARD_JSON_CONTEXT_KEY: InjectionKey<ComputedRef<CardJsonRenderConte
 
 const DEFAULT_CONTEXT: CardJsonRenderContext = {
   theme: CARD_THEMES.minimal,
+  isDark: false,
   buttonRadius: 'rounded-xl',
   isCompact: false,
   preview: false,
@@ -46,6 +54,124 @@ function useCardJsonContext(): CardJsonRenderContext {
 function isExternalUrl(url: string): boolean {
   return /^https?:\/\//i.test(url)
 }
+
+function formatAudioSeconds(sec: number): string {
+  const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0))
+  const m = Math.floor(s / 60)
+  const rem = s % 60
+  return `${m}:${rem < 10 ? '0' : ''}${rem}`
+}
+
+const MediaHeroCoverBox = defineComponent({
+  name: 'MediaHeroCoverBox',
+  props: {
+    coverUrl: { type: String, default: undefined },
+    title: { type: String, required: true },
+    audioUrl: { type: String, default: undefined },
+    audioArtist: { type: String, default: undefined },
+    audioTitle: { type: String, default: undefined },
+  },
+  setup(props) {
+    const ctx = computed(() => useCardJsonContext())
+    const audioEl = ref<HTMLAudioElement | null>(null)
+    const isPlaying = ref(false)
+    const currentTime = ref(0)
+    const duration = ref(0)
+
+    const progressPercent = computed(() => {
+      if (!duration.value || !Number.isFinite(duration.value)) return 0
+      return Math.min(100, Math.max(0, (currentTime.value / duration.value) * 100))
+    })
+
+    function togglePlay() {
+      const el = audioEl.value
+      if (!el) return
+      if (el.paused) {
+        el.play().catch(() => {})
+      }
+      else {
+        el.pause()
+      }
+    }
+
+    return () => {
+      const safeCover = sanitizeCardImageUrl(props.coverUrl)
+      const safeAudio = sanitizeCardImageUrl(props.audioUrl)
+      const initials = (props.title || 'R').trim().slice(0, 2).toUpperCase()
+      const c = ctx.value
+
+      const children: Array<VNode | null> = [
+        safeCover
+          ? h('img', {
+              src: safeCover,
+              alt: props.title,
+              class: 'size-full object-cover',
+              loading: 'eager',
+              decoding: 'async',
+            })
+          : h('div', {
+              class: 'flex size-full flex-col items-center justify-center gap-2 text-white',
+              style: { background: c.accentColor || 'var(--rc-avatar-bg, #18181b)' },
+            }, [
+              renderIcon(c, 'i-lucide-disc-3', 'size-12 opacity-90'),
+              h('span', { class: 'text-lg font-bold tracking-tight' }, initials),
+            ]),
+      ]
+
+      if (safeAudio) {
+        children.push(
+          h('audio', {
+            ref: audioEl,
+            src: safeAudio,
+            preload: 'metadata',
+            onTimeupdate: () => { currentTime.value = audioEl.value?.currentTime || 0 },
+            onLoadedmetadata: () => { duration.value = audioEl.value?.duration || 0 },
+            onPlay: () => { isPlaying.value = true },
+            onPause: () => { isPlaying.value = false },
+            onEnded: () => { isPlaying.value = false; currentTime.value = 0 },
+          }),
+          h('div', { class: 'absolute inset-x-0 top-0 h-[3px] bg-black/35' }, [
+            h('div', {
+              class: 'h-full transition-[width] duration-150',
+              style: {
+                width: `${progressPercent.value}%`,
+                backgroundColor: c.accentColor || '#ff4d2d',
+              },
+            }),
+          ]),
+          h('div', { class: 'pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-2' }, [
+            (props.audioArtist || props.audioTitle)
+              ? h('div', { class: 'max-w-[66%] rounded-lg bg-black/68 px-2.5 py-1.5 text-left text-white backdrop-blur-md' }, [
+                  props.audioArtist
+                    ? h('p', { class: 'truncate text-[10px] font-medium leading-tight opacity-85' }, props.audioArtist)
+                    : null,
+                  props.audioTitle
+                    ? h('p', { class: 'mt-0.5 truncate text-[11px] font-semibold leading-tight' }, props.audioTitle)
+                    : null,
+                ])
+              : h('span'),
+            h('span', { class: 'rounded-md bg-black/68 px-2 py-1 font-mono text-[11px] font-medium text-white backdrop-blur-md' }, formatAudioSeconds(currentTime.value)),
+          ]),
+          h('button', {
+            type: 'button',
+            'aria-label': isPlaying.value ? '暂停试听' : '播放试听',
+            class: 'absolute left-1/2 top-1/2 flex size-14 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xl border border-white/60 bg-black/40 text-white shadow-lg backdrop-blur-xs transition-all hover:scale-105 hover:bg-black/55 active:scale-95',
+            onClick: togglePlay,
+          }, [
+            renderIcon(c, isPlaying.value ? 'i-lucide-pause' : 'i-lucide-play', isPlaying.value ? 'size-7' : 'size-7 translate-x-0.5'),
+          ]),
+        )
+      }
+
+      return h('div', {
+        class: [
+          'redirector-avatar relative overflow-hidden rounded-xl shadow-[0_18px_40px_-10px_rgba(0,0,0,0.3)]',
+          c.preview ? 'size-[196px]' : 'size-[216px]',
+        ],
+      }, children)
+    }
+  },
+})
 
 function renderIcon(ctx: CardJsonRenderContext, name: string | null | undefined, className: string): VNode | null {
   if (!name) return null
@@ -470,6 +596,159 @@ export function createCardJsonRegistry() {
             ]),
           ]),
           renderIcon(ctx, 'i-lucide-mouse-pointer-click', 'size-4 shrink-0 opacity-50'),
+        ])
+      },
+
+      MediaHero: ({ props }) => {
+        const ctx = useCardJsonContext()
+        const isLeft = props.align === 'left'
+        return h('header', {
+          class: ['flex w-full flex-col', isLeft ? 'items-start text-left' : 'items-center text-center'],
+        }, [
+          h(MediaHeroCoverBox, {
+            coverUrl: props.coverUrl ?? undefined,
+            title: props.title,
+            audioUrl: props.audioUrl ?? undefined,
+            audioArtist: props.audioArtist ?? undefined,
+            audioTitle: props.audioTitle ?? undefined,
+          }),
+          h('div', { class: 'mt-4 w-full px-1' }, [
+            h('div', {
+              class: ['flex flex-wrap items-center gap-2', isLeft ? 'justify-start' : 'justify-center'],
+            }, [
+              h('h1', {
+                class: ['redirector-title whitespace-pre-line text-[20px] font-extrabold leading-snug tracking-tight', ctx.theme.titleClass],
+              }, props.title),
+              props.badge
+                ? h('span', {
+                    class: ['rc-badge inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold', ctx.theme.badgeClass],
+                  }, props.badge)
+                : null,
+            ]),
+            props.subtitle
+              ? h('p', {
+                  class: ['redirector-subtitle mt-1 text-[13px] font-medium opacity-80', ctx.theme.subtitleClass],
+                }, props.subtitle)
+              : null,
+          ]),
+        ])
+      },
+
+      ServiceList: ({ props, slots }) => {
+        const ctx = useCardJsonContext()
+        const variant = props.variant ?? 'card'
+        const surfaceClass = variant === 'plain'
+          ? 'bg-transparent'
+          : variant === 'glass'
+            ? (ctx.isDark
+                ? 'border border-white/14 bg-zinc-900/72 backdrop-blur-xl shadow-[0_14px_36px_-8px_rgba(0,0,0,0.45)]'
+                : 'border border-white/80 bg-white/80 backdrop-blur-xl shadow-[0_14px_36px_-8px_rgba(15,23,42,0.14)]')
+            : (ctx.isDark
+                ? 'border border-white/10 bg-zinc-900/92 shadow-[0_14px_36px_-8px_rgba(0,0,0,0.45)]'
+                : 'border border-slate-900/[0.06] bg-white shadow-[0_14px_36px_-8px_rgba(15,23,42,0.14)]')
+
+        return h('section', {
+          class: ['w-full overflow-hidden rounded-[14px]', surfaceClass],
+        }, [
+          props.title
+            ? h('div', {
+                class: ['border-b border-current/10 px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider opacity-70', ctx.theme.titleClass],
+              }, props.title)
+            : null,
+          h('nav', {
+            'aria-label': props.title || 'Music & Media Services',
+            class: 'rc-sl-list flex flex-col',
+          }, slots.default?.()),
+        ])
+      },
+
+      ServiceRow: ({ props }) => {
+        const ctx = useCardJsonContext()
+        const external = isExternalUrl(props.url)
+        const safeLogo = sanitizeCardImageUrl(props.logoUrl)
+        const brandSvg = !safeLogo ? renderBrandLogoSvg(props.brandLogo, ctx.isDark) : null
+        const iconColor = !props.highlight ? getBrandIconColor(props.icon ?? undefined, ctx.isDark) : undefined
+        const ctaLabel = props.actionText?.trim()
+          || getBrandLogoEntry(props.brandLogo)?.defaultActionText
+          || findBrandIconMeta(props.icon ?? undefined)?.defaultActionText
+          || '播放'
+
+        const leftChildren: Array<VNode | null> = []
+        if (safeLogo) {
+          leftChildren.push(
+            h('img', {
+              src: safeLogo,
+              alt: props.title,
+              class: 'h-7 max-w-[155px] shrink-0 object-contain',
+              loading: 'lazy',
+              decoding: 'async',
+            }),
+          )
+          if (props.badge) {
+            leftChildren.push(h('span', { class: 'rc-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold' }, props.badge))
+          }
+        }
+        else if (brandSvg) {
+          leftChildren.push(
+            h('span', { class: 'flex min-w-0 flex-col items-start' }, [
+              h('span', {
+                class: 'rc-brand-wordmark inline-flex h-7 max-w-[175px] shrink-0 items-center',
+                innerHTML: brandSvg,
+              }),
+              props.subtitle
+                ? h('span', { class: 'mt-0.5 block max-w-full truncate text-[11px] opacity-65' }, props.subtitle)
+                : null,
+            ]),
+          )
+          if (props.badge) {
+            leftChildren.push(h('span', { class: 'rc-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold' }, props.badge))
+          }
+        }
+        else {
+          leftChildren.push(
+            h('span', {
+              class: 'flex size-8 shrink-0 items-center justify-center',
+              style: iconColor ? { color: iconColor } : undefined,
+            }, [renderIcon(ctx, props.icon || 'i-lucide-music', 'size-6')]),
+            h('span', { class: 'min-w-0 flex-1 text-left' }, [
+              h('span', { class: 'flex items-center gap-1.5' }, [
+                h('span', { class: 'truncate text-[15px] font-bold tracking-tight' }, props.title),
+                props.badge
+                  ? h('span', { class: 'rc-badge shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold' }, props.badge)
+                  : null,
+              ]),
+              props.subtitle
+                ? h('span', { class: 'block truncate text-[11px] opacity-65' }, props.subtitle)
+                : null,
+            ]),
+          )
+        }
+
+        const ctaRadiusClass = ctx.buttonRadius === 'rounded-full'
+          ? '!rounded-full'
+          : ctx.buttonRadius === 'rounded-md'
+            ? '!rounded-[4px]'
+            : ''
+
+        return h('a', {
+          href: ctx.preview ? undefined : props.url,
+          target: ctx.preview || !external ? undefined : '_blank',
+          rel: external ? 'noopener noreferrer' : undefined,
+          class: [
+            'redirector-link rc-sl-row group flex items-center justify-between gap-3 px-4 py-3.5 transition-colors duration-150',
+            ctx.preview ? 'cursor-default' : 'cursor-pointer',
+          ],
+          onClick: (event: MouseEvent) => ctx.onLinkClick(event, props.url, props.title),
+        }, [
+          h('span', { class: 'flex min-w-0 flex-1 items-center gap-3' }, leftChildren),
+          h('span', {
+            class: [
+              'rc-sl-cta shrink-0 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all duration-150',
+              props.highlight ? 'is-highlight' : '',
+              ctaRadiusClass,
+            ],
+            style: props.highlight && ctx.accentStyle ? ctx.accentStyle : undefined,
+          }, ctaLabel),
         ])
       },
     },

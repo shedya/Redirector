@@ -1,3 +1,4 @@
+import { extractMediaHeroCoverUrl } from '../json-render/card-catalog'
 import { sanitizeCardCustomCss, type CardConfig, type SocialPlatform } from '../schemas/card'
 import { validateRedirectTarget } from '../schemas/common'
 import type { DomainAnalytics, DomainConfigRecord, PublicDomainConfig } from '../schemas/domain'
@@ -230,15 +231,17 @@ function buildCardRuntimeScript(params: {
 
   if (params.hasAudioPreview) {
     lines.push(
-      'var audio=document.getElementById("r-audio");var aBtn=document.getElementById("r-audio-btn");var aBar=document.getElementById("r-audio-bar");var aTime=document.getElementById("r-audio-time");',
       'function fmtTime(sec){var s=Math.max(0,Math.floor(isFinite(sec)?sec:0));return Math.floor(s/60)+":"+(s%60<10?"0":"")+(s%60);}',
-      'if(audio&&aBtn){',
+      'function bindAudio(audio,aBtn,aBar,aTime){',
+      '  if(!audio||!aBtn)return;',
       '  aBtn.addEventListener("click",function(){if(audio.paused){audio.play().catch(function(){});}else{audio.pause();}});',
       '  audio.addEventListener("play",function(){aBtn.classList.add("is-playing");aBtn.setAttribute("aria-label","暂停试听");});',
       '  audio.addEventListener("pause",function(){aBtn.classList.remove("is-playing");aBtn.setAttribute("aria-label","播放试听");});',
       '  audio.addEventListener("timeupdate",function(){if(aTime)aTime.textContent=fmtTime(audio.currentTime);if(aBar&&audio.duration)aBar.style.width=Math.min(100,(audio.currentTime/audio.duration)*100)+"%";});',
       '  audio.addEventListener("ended",function(){aBtn.classList.remove("is-playing");if(aBar)aBar.style.width="0%";if(aTime)aTime.textContent="0:00";});',
       '}',
+      'bindAudio(document.getElementById("r-audio"),document.getElementById("r-audio-btn"),document.getElementById("r-audio-bar"),document.getElementById("r-audio-time"));',
+      'document.querySelectorAll("[data-r-audio-box]").forEach(function(box){bindAudio(box.querySelector("audio"),box.querySelector("[data-r-audio-btn]"),box.querySelector("[data-r-audio-bar]"),box.querySelector("[data-r-audio-time]"));});',
     )
   }
 
@@ -276,9 +279,16 @@ interface JsonSpecElement {
 
 function renderJsonRenderTree(
   spec: { root: string, elements: Record<string, JsonSpecElement> },
-  radius: string,
-): string {
+  ctx: {
+    radius: string
+    isDark: boolean
+    slCtaRadius: string
+    accentColor?: string
+  },
+): { html: string, hasAudio: boolean } {
+  const { radius, isDark, slCtaRadius, accentColor } = ctx
   const visited = new Set<string>()
+  let hasAudio = false
 
   const renderNode = (id: string, depth: number): string => {
     if (depth > 16 || visited.has(id)) return ''
@@ -478,12 +488,92 @@ function renderJsonRenderTree(
         </button>`
       }
 
+      case 'MediaHero': {
+        const title = str('title') || 'Media Release'
+        const subtitle = str('subtitle')
+        const badge = str('badge')
+        const coverSrc = sanitizeCardImageUrl(props.coverUrl)
+        const heroAudioUrl = sanitizeCardImageUrl(props.audioUrl)
+        const audioArtist = str('audioArtist')
+        const audioTitle = str('audioTitle')
+        const left = props.align === 'left'
+        const coverImg = coverSrc
+          ? `<img src="${escapeHtml(coverSrc)}" alt="${escapeHtml(title)}" loading="eager">`
+          : `<div class="sl-cover-fallback">${renderInlineIconSvg('disc', 44)}<span>${escapeHtml(getInitials(title))}</span></div>`
+
+        let audioHtml = ''
+        if (heroAudioUrl) {
+          hasAudio = true
+          const badgeHtml = (audioArtist || audioTitle)
+            ? `<div class="sl-audio-badge">${audioArtist ? `<div class="sl-audio-artist">${escapeHtml(audioArtist)}</div>` : ''}${audioTitle ? `<div class="sl-audio-title">${escapeHtml(audioTitle)}</div>` : ''}</div>`
+            : '<span></span>'
+          audioHtml = `<audio src="${escapeHtml(heroAudioUrl)}" preload="metadata"></audio>
+            <div class="sl-audio-track"><div data-r-audio-bar class="sl-audio-bar" style="background:${accentColor || '#ff4d2d'}"></div></div>
+            <div class="sl-audio-top">${badgeHtml}<span data-r-audio-time class="sl-audio-time">0:00</span></div>
+            <button data-r-audio-btn type="button" class="sl-audio-btn" aria-label="播放试听">
+              <svg class="ic-play" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>
+              <svg class="ic-pause" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+            </button>`
+        }
+
+        return `<header class="jr-media-hero${left ? ' is-left' : ''}">
+          <div class="sl-cover redirector-avatar"${heroAudioUrl ? ' data-r-audio-box="1"' : ''}>${coverImg}${audioHtml}</div>
+          <div class="sl-head${left ? ' is-left' : ''}">
+            <div class="title-row"><h1 class="redirector-title">${escapeHtml(title)}</h1>${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}</div>
+            ${subtitle ? `<p class="subtitle redirector-subtitle">${escapeHtml(subtitle)}</p>` : ''}
+          </div>
+        </header>`
+      }
+
+      case 'ServiceList': {
+        const title = str('title')
+        const variant = props.variant === 'plain' ? 'plain' : props.variant === 'glass' ? 'glass' : 'card'
+        return `<section class="jr-service-list jr-sl-${variant}">
+          ${title ? `<div class="jr-sl-hd">${escapeHtml(title)}</div>` : ''}
+          <nav class="sl-list" aria-label="${escapeHtml(title || 'Services')}">${childrenHtml}</nav>
+        </section>`
+      }
+
+      case 'ServiceRow': {
+        const title = str('title') || 'Service'
+        const subtitle = str('subtitle')
+        const badge = str('badge')
+        const href = sanitizeHref(props.url)
+        const highlight = Boolean(props.highlight)
+        const ext = isExternalHref(href) ? ' target="_blank" rel="noopener noreferrer"' : ''
+        const logoSrc = sanitizeCardImageUrl(props.logoUrl)
+        const brandLogoId = str('brandLogo')
+        const iconName = str('icon')
+        const brandLogoSvg = !logoSrc ? renderBrandLogoSvg(brandLogoId, isDark) : null
+        const brandColor = !highlight ? getBrandIconColor(iconName, isDark) : undefined
+        const ctaLabel = str('actionText')
+          || getBrandLogoEntry(brandLogoId)?.defaultActionText
+          || findBrandIconMeta(iconName)?.defaultActionText
+          || '播放'
+        const leftHtml = logoSrc
+          ? `<img class="sl-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(title)}" loading="lazy">${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}`
+          : brandLogoSvg
+            ? `<span class="sl-brand-wrap"><span class="sl-brand-svg">${brandLogoSvg}</span>${subtitle ? `<span class="sl-sub">${escapeHtml(subtitle)}</span>` : ''}</span>${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}`
+            : `<span class="sl-icon"${brandColor ? ` style="color:${brandColor}"` : ''}>${renderInlineIconSvg(iconName || 'music', 24)}</span>
+            <span class="sl-meta">
+              <span class="sl-name">${escapeHtml(title)}${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}</span>
+              ${subtitle ? `<span class="sl-sub">${escapeHtml(subtitle)}</span>` : ''}
+            </span>`
+        return `<a class="sl-row redirector-link" href="${escapeHtml(href)}" data-track-link="1" data-track-title="${escapeHtml(title)}"${ext}>
+          <span class="sl-left">${leftHtml}</span>
+          <span class="sl-cta${highlight ? ' is-hl' : ''}" style="border-radius:${slCtaRadius}">${escapeHtml(ctaLabel)}</span>
+        </a>`
+      }
+
       default:
         return childrenHtml
     }
   }
 
-  return renderNode(spec.root, 0)
+  return {
+    html: renderNode(spec.root, 0),
+    hasAudio,
+  }
 }
 
 export interface RenderStaticCardOptions {
@@ -508,17 +598,22 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
   const isSmartLink = card.theme.layout === 'smartlink' && !isJsonRender
   const isLeftAlign = card.theme.textAlign === 'left'
   const avatarSrc = sanitizeCardImageUrl(card.avatarUrl)
+  const jsonHeroCoverSrc = isJsonRender
+    ? sanitizeCardImageUrl(extractMediaHeroCoverUrl(card.jsonSpec))
+    : null
   const bannerUrl = sanitizeCardImageUrl(card.theme.bannerImageUrl)
   const audioUrl = sanitizeCardImageUrl(card.audioPreview?.url)
 
   const bgType = card.theme.backgroundType ?? 'preset'
   const safeBgColor = sanitizeCardHexColor(card.theme.backgroundColor)
   const safeBgGradient = sanitizeCardGradient(card.theme.backgroundGradient)
-  const isCoverBlur = bgType === 'cover-blur' || (isSmartLink && bgType === 'preset' && Boolean(avatarSrc))
+  const isCoverBlur = bgType === 'cover-blur'
+    || (isSmartLink && bgType === 'preset' && Boolean(avatarSrc))
+    || (isJsonRender && bgType === 'preset' && Boolean(jsonHeroCoverSrc))
   const safeBgImageUrl = bgType === 'image'
     ? sanitizeCardImageUrl(card.theme.backgroundImageUrl)
     : isCoverBlur
-      ? (avatarSrc || bannerUrl || sanitizeCardImageUrl(card.theme.backgroundImageUrl))
+      ? (jsonHeroCoverSrc || avatarSrc || bannerUrl || sanitizeCardImageUrl(card.theme.backgroundImageUrl))
       : null
   const bgBlur = isCoverBlur
     ? Math.max(36, card.theme.backgroundBlur ?? 0)
@@ -638,6 +733,7 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
   const slCtaRadius = card.theme.buttonStyle === 'pill' ? '9999px' : card.theme.buttonStyle === 'sharp' ? '4px' : '7px'
 
   let mainShellHtml = ''
+  let jsonHasAudio = false
   if (isSmartLink) {
     const coverImgHtml = avatarSrc
       ? `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(card.title)}" loading="eager">`
@@ -702,10 +798,17 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
   else {
     let bodyInner = ''
     if (isJsonRender && card.jsonSpec) {
-      bodyInner = renderJsonRenderTree(
+      const rendered = renderJsonRenderTree(
         card.jsonSpec as { root: string, elements: Record<string, JsonSpecElement> },
-        radius,
+        {
+          radius,
+          isDark: palette.isDark,
+          slCtaRadius,
+          accentColor: customAccent ?? undefined,
+        },
       )
+      bodyInner = rendered.html
+      jsonHasAudio = rendered.hasAudio
     }
     else {
       const avatarOverlapClass = bannerUrl ? ' has-banner' : ''
@@ -782,7 +885,7 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
     slug: card.slug,
     analytics: resolvedAnalytics,
     enableAnalytics,
-    hasAudioPreview: Boolean(isSmartLink && audioUrl),
+    hasAudioPreview: Boolean((isSmartLink && audioUrl) || jsonHasAudio),
   })
 
   const slDivider = palette.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'
@@ -894,6 +997,13 @@ h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weigh
 .sl-row:hover .sl-cta:not(.is-hl){background:var(--sl-cta-hover)}
 .sl-cta.is-hl{background:var(--hl-bg);color:var(--hl-text)}
 .sl-footer{margin-top:18px;font-size:11px;line-height:1.6;max-width:92%}
+.jr-media-hero{display:flex;flex-direction:column;align-items:center;width:100%}
+.jr-media-hero.is-left{align-items:flex-start}
+.jr-service-list{width:100%;overflow:hidden;border-radius:14px}
+.jr-sl-card{background:${palette.isDark ? 'rgba(24,24,27,0.92)' : '#ffffff'};border:1px solid ${palette.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)'};box-shadow:${palette.isDark ? '0 14px 36px -8px rgba(0,0,0,0.45)' : '0 14px 36px -8px rgba(15,23,42,0.14)'}}
+.jr-sl-glass{background:${palette.isDark ? 'rgba(24,24,27,0.72)' : 'rgba(255,255,255,0.8)'};border:1px solid ${palette.isDark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.85)'};backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 36px -8px rgba(15,23,42,0.14)}
+.jr-sl-plain{background:transparent;border:0;box-shadow:none}
+.jr-sl-hd{padding:10px 18px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--sub);border-bottom:1px solid var(--sl-divider);text-align:left}
 .jr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .jr-grid-1{grid-template-columns:1fr}
 .jr-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}

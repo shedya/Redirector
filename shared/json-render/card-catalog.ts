@@ -8,6 +8,7 @@ import {
 import { schema } from '@json-render/vue/schema'
 import * as z from 'zod'
 import { validateRedirectTarget } from '../schemas/common'
+import { BRAND_LOGO_LIBRARY } from '../utils/brand-logos'
 
 export const CARD_JSON_SPEC_MAX_ELEMENTS = 80
 export const CARD_JSON_SPEC_MAX_BYTES = 64 * 1024
@@ -239,6 +240,57 @@ export const cardRenderCatalog = defineCatalog(schema, {
       description: 'Interactive button that triggers a catalog action via element "on.press" (e.g. copy_text or open_url).',
       example: { label: 'Copy Contact Email', icon: 'i-lucide-copy', variant: 'soft' },
     },
+    MediaHero: {
+      props: z.object({
+        coverUrl: optionalSafeImageUrlSchema,
+        title: z.string().trim().min(1).max(160),
+        subtitle: z.string().trim().max(120).nullable().optional(),
+        badge: z.string().trim().max(32).nullable().optional(),
+        audioUrl: optionalSafeImageUrlSchema,
+        audioArtist: z.string().trim().max(80).nullable().optional(),
+        audioTitle: z.string().trim().max(120).nullable().optional(),
+        align: z.enum(['center', 'left']).optional(),
+      }),
+      slots: [],
+      description: 'Square media/release hero with cover artwork, optional built-in HTML5 audio preview player, multi-line title, and subtitle.',
+      example: {
+        coverUrl: '/cover.jpg',
+        title: 'Release Title',
+        subtitle: '选择收听平台',
+        audioUrl: '/preview.mp3',
+        align: 'center',
+      },
+    },
+    ServiceList: {
+      props: z.object({
+        title: z.string().trim().max(80).nullable().optional(),
+        variant: z.enum(['card', 'glass', 'plain']).optional(),
+      }),
+      slots: ['default'],
+      description: 'Unified floating list card container with hairline dividers between ServiceRow items.',
+      example: { variant: 'card' },
+    },
+    ServiceRow: {
+      props: z.object({
+        title: z.string().trim().min(1).max(80),
+        url: safeLinkUrlSchema,
+        brandLogo: z.string().trim().max(48).nullable().optional(),
+        logoUrl: optionalSafeImageUrlSchema,
+        icon: z.string().trim().max(64).nullable().optional(),
+        subtitle: z.string().trim().max(120).nullable().optional(),
+        actionText: z.string().trim().max(24).nullable().optional(),
+        badge: z.string().trim().max(24).nullable().optional(),
+        highlight: z.boolean().optional(),
+      }),
+      slots: [],
+      description: 'Horizontal platform service row with built-in SVG brand wordmark (brandLogo) or custom logoUrl on the left and a CTA button (actionText) on the right.',
+      example: {
+        title: 'Spotify',
+        url: 'https://open.spotify.com',
+        brandLogo: 'spotify',
+        actionText: '播放',
+      },
+    },
   },
   actions: {
     copy_text: {
@@ -425,6 +477,8 @@ export function autoFixAndValidateCardJsonSpec(raw: unknown): CardSpecValidation
   }
 }
 
+const BRAND_LOGO_IDS_CSV = BRAND_LOGO_LIBRARY.map(b => b.id).join(', ')
+
 /**
  * Generates an LLM system prompt describing Redirector's safe json-render Catalog
  * (native @json-render/core JSONL patch format).
@@ -433,7 +487,8 @@ export function getCardCatalogPrompt(): string {
   return cardRenderCatalog.prompt({
     customRules: [
       'Use Stack with direction="vertical" and gap="md" as the root element for bio-link aggregator cards.',
-      'Start with ProfileHeader (and optional SocialBar) near the top, then combine Grid (columns: 2), Section, LinkTile, LinkButton, Metric, Callout, BadgeGroup, ImageCard, ActionButton, and Divider for rich Bento layouts.',
+      'Start with ProfileHeader (or MediaHero for Smart Link music/media release pages) and optional SocialBar near the top, then combine ServiceList + ServiceRow, Grid (columns: 2), Section, LinkTile, LinkButton, Metric, Callout, BadgeGroup, ImageCard, ActionButton, and Divider for rich Bento or Smart Link layouts.',
+      `For Smart Link music/media release pages, pair MediaHero (square cover + optional HTML5 audioUrl preview + multi-line title) with ServiceList (variant: "card") containing ServiceRow items using built-in brandLogo IDs (${BRAND_LOGO_IDS_CSV}) or custom logoUrl.`,
       'All link URLs must use https://, http://, mailto:, or internal shortlink paths starting with / (e.g. /gh). Never emit javascript: or data: URLs.',
       'All icons should use Lucide (i-lucide-*) or Simple Icons (i-simple-icons-*) class names.',
       `Keep total elements concise (under ${CARD_JSON_SPEC_MAX_ELEMENTS} elements) so static prerendered pages stay lightweight and zero-quota.`,
@@ -459,25 +514,29 @@ export interface BuildCardAiPromptOptions {
   skillRawUrl?: string
 }
 
-const COMPACT_CATALOG_SPEC_REFERENCE = `## 受控组件白名单（仅允许使用以下 14 个组件）
+const COMPACT_CATALOG_SPEC_REFERENCE = `## 受控组件白名单（仅允许使用以下 17 个组件）
 
 ### 布局容器组件（通过 children 引用子元素 key）
 1. Stack: { direction?: "vertical" | "horizontal", gap?: "xs" | "sm" | "md" | "lg", align?: "start" | "center" | "end" | "stretch" }
 2. Grid: { columns?: 1 | 2 | 3, gap?: "xs" | "sm" | "md" }  — Bento 宫格容器，推荐配合 LinkTile / Metric 使用
 3. Section: { title?: string, subtitle?: string, variant?: "subtle" | "outline" | "accent", padding?: "sm" | "md" | "lg" }  — 带表面样式与可选标题的分组卡片
+4. ServiceList: { title?: string, variant?: "card" | "glass" | "plain" }  — Smart Link 悬浮服务列表容器，子项自动带极细分隔线，推荐包裹 ServiceRow
 
 ### 内容与交互组件（叶子节点必须写 "children": []）
-4. ProfileHeader: { title: string, subtitle?: string, bio?: string, avatarUrl?: string, badge?: string, align?: "center" | "left" }
-5. SocialBar: { items: [{ platform: "${CARD_SOCIAL_PLATFORMS.join('" | "')}", url: string, label?: string }] (1~12个), align?: "center" | "left" }
-6. LinkButton: { title: string, url: string, subtitle?: string, icon?: string, badge?: string, highlight?: boolean }  — 全宽主推链接按钮
-7. LinkTile: { title: string, url: string, description?: string, icon?: string, badge?: string, accent?: boolean }  — Bento 双列磁贴链接（适合放进 Grid columns=2）
-8. Metric: { label: string, value: string, hint?: string, icon?: string }  — 数据/指标卡片（适合放进 Grid columns=2 或 3）
-9. Callout: { title: string, body?: string, tone?: "info" | "success" | "warning" | "accent", icon?: string }  — 置顶公告/状态横幅
-10. Text: { content: string, variant?: "heading" | "subheading" | "body" | "muted", align?: "left" | "center" | "right" }
-11. BadgeGroup: { items: [{ label: string, icon?: string, tone?: "default" | "accent" }] (1~16个), align?: "left" | "center" }
-12. ImageCard: { src: string, alt: string, caption?: string, href?: string, aspect?: "wide" | "square" | "auto" }
-13. Divider: { label?: string }
-14. ActionButton: { label: string, hint?: string, icon?: string, variant?: "solid" | "soft" | "outline" }  — 需在元素顶层写 on.press 绑定动作
+5. ProfileHeader: { title: string, subtitle?: string, bio?: string, avatarUrl?: string, badge?: string, align?: "center" | "left" }
+6. MediaHero: { coverUrl?: string, title: string, subtitle?: string, badge?: string, audioUrl?: string, audioArtist?: string, audioTitle?: string, align?: "center" | "left" }  — Smart Link 方形封面 + 内置 HTML5 音频试听播放器（填 audioUrl 生效）+ 多行标题（支持 \\n 换行）
+7. SocialBar: { items: [{ platform: "${CARD_SOCIAL_PLATFORMS.join('" | "')}", url: string, label?: string }] (1~12个), align?: "center" | "left" }
+8. ServiceRow: { title: string, url: string, brandLogo?: string, logoUrl?: string, icon?: string, subtitle?: string, actionText?: string, badge?: string, highlight?: boolean }  — 横版品牌服务行（左侧横版 Logo，右侧按钮如 播放/下载/Join）
+   - 内置 brandLogo ID（纯内联 SVG 浅/暗色自适应）：${BRAND_LOGO_IDS_CSV}
+9. LinkButton: { title: string, url: string, subtitle?: string, icon?: string, badge?: string, highlight?: boolean }  — 全宽主推链接按钮
+10. LinkTile: { title: string, url: string, description?: string, icon?: string, badge?: string, accent?: boolean }  — Bento 双列磁贴链接（适合放进 Grid columns=2）
+11. Metric: { label: string, value: string, hint?: string, icon?: string }  — 数据/指标卡片（适合放进 Grid columns=2 或 3）
+12. Callout: { title: string, body?: string, tone?: "info" | "success" | "warning" | "accent", icon?: string }  — 置顶公告/状态横幅
+13. Text: { content: string, variant?: "heading" | "subheading" | "body" | "muted", align?: "left" | "center" | "right" }
+14. BadgeGroup: { items: [{ label: string, icon?: string, tone?: "default" | "accent" }] (1~16个), align?: "left" | "center" }
+15. ImageCard: { src: string, alt: string, caption?: string, href?: string, aspect?: "wide" | "square" | "auto" }
+16. Divider: { label?: string }
+17. ActionButton: { label: string, hint?: string, icon?: string, variant?: "solid" | "soft" | "outline" }  — 需在元素顶层写 on.press 绑定动作
 
 ### 支持的客户端动作（写在元素对象的 "on" 字段，禁止放进 "props"）
 - copy_text: { "action": "copy_text", "params": { "text": "要复制的文本", "successMessage": "可选提示文案" } }
@@ -486,22 +545,16 @@ const COMPACT_CATALOG_SPEC_REFERENCE = `## 受控组件白名单（仅允许使�
 ## 严格校验与安全约束
 1. 输出格式：只输出 **一个** 完整合法的 JSON 对象（放进 \`\`\`json 代码块，不要输出 JSONL patch，不要省略字段）。
 2. 结构完整性：顶层必须是 \`{ "root": "root", "elements": { ... } }\`；每个元素都必须有 \`type\`、\`props\`、\`children\`（叶子节点写 \`"children": []\`）；\`children\` 中引用的每个 key 必须在 \`elements\` 中存在。
-3. URL 安全：链接仅支持 \`https://\`、\`http://\`、\`mailto:\` 或站内短链 \`/slug\`；图片 \`src\`/\`avatarUrl\` 仅支持 \`https://\`、\`http://\` 或 \`/\` 路径；严禁 \`javascript:\` / \`data:\`。
-4. 图标规范：仅使用 \`i-lucide-*\`（如 \`i-lucide-sparkles\`、\`i-lucide-book-open\`、\`i-lucide-zap\`、\`i-lucide-copy\`、\`i-lucide-code\`、\`i-lucide-globe\`、\`i-lucide-mail\`、\`i-lucide-rocket\`、\`i-lucide-arrow-up-right\`）或 \`i-simple-icons-*\`（如 \`i-simple-icons-github\`、\`i-simple-icons-x\`、\`i-simple-icons-youtube\`、\`i-simple-icons-bilibili\`、\`i-simple-icons-telegram\`、\`i-simple-icons-discord\`）。
-5. 体积与层次：总元素数不超过 ${CARD_JSON_SPEC_MAX_ELEMENTS} 个（推荐 8~18 个）；根节点推荐 \`Stack\`（\`direction: "vertical", gap: "md"\`），顶部放 \`ProfileHeader\` + \`SocialBar\`，中部用 \`Grid\` / \`Section\` / \`Metric\` / \`Callout\` / \`LinkTile\` / \`LinkButton\` 形成 Bento 视觉层次，底部可放 \`ActionButton\`（如一键复制微信号/邮箱）和 \`Text (muted)\` 页脚。`
+3. URL 安全：链接仅支持 \`https://\`、\`http://\`、\`mailto:\` 或站内短链 \`/slug\`；图片/音频 \`src\`/\`avatarUrl\`/\`coverUrl\`/\`logoUrl\`/\`audioUrl\` 仅支持 \`https://\`、\`http://\` 或 \`/\` 路径；严禁 \`javascript:\` / \`data:\`。
+4. 图标规范：仅使用 \`i-lucide-*\`（如 \`i-lucide-sparkles\`、\`i-lucide-book-open\`、\`i-lucide-zap\`、\`i-lucide-copy\`、\`i-lucide-code\`、\`i-lucide-globe\`、\`i-lucide-mail\`、\`i-lucide-rocket\`、\`i-lucide-arrow-up-right\`）或 \`i-simple-icons-*\`（如 \`i-simple-icons-github\`、\`i-simple-icons-x\`、\`i-simple-icons-youtube\`、\`i-simple-icons-bilibili\`、\`i-simple-icons-telegram\`、\`i-simple-icons-discord\`、\`i-simple-icons-spotify\`、\`i-simple-icons-applemusic\`）。
+5. 体积与层次：总元素数不超过 ${CARD_JSON_SPEC_MAX_ELEMENTS} 个（推荐 8~20 个）；根节点推荐 \`Stack\`（\`direction: "vertical", gap: "md"\`）。普通名片用 \`ProfileHeader\` + \`SocialBar\` + Bento 模块；Smart Link 媒体发行页用 \`MediaHero\` + \`ServiceList\`(\`ServiceRow\`) + 底部 \`Text (muted)\`，并可自由混搭 \`Callout\` / \`Metric\` / \`ActionButton\`。`
 
-const MINIMAL_JSON_EXAMPLE = `{
+const SPEC_SCHEMA_SKELETON = `{
   "root": "root",
   "elements": {
-    "root": { "type": "Stack", "props": { "direction": "vertical", "gap": "md", "align": "stretch" }, "children": ["profile", "socials", "bento", "cta", "copy", "footer"] },
-    "profile": { "type": "ProfileHeader", "props": { "title": "Studio Name", "subtitle": "@handle", "badge": "Creator", "bio": "一句话介绍", "align": "center" }, "children": [] },
-    "socials": { "type": "SocialBar", "props": { "align": "center", "items": [{ "platform": "github", "url": "https://github.com", "label": "GitHub" }, { "platform": "email", "url": "mailto:hi@example.com", "label": "Email" }] }, "children": [] },
-    "bento": { "type": "Grid", "props": { "columns": 2, "gap": "sm" }, "children": ["tile-1", "tile-2"] },
-    "tile-1": { "type": "LinkTile", "props": { "title": "精选项目", "description": "查看最新作品", "url": "https://example.com", "icon": "i-lucide-sparkles", "accent": true }, "children": [] },
-    "tile-2": { "type": "Metric", "props": { "label": "可用状态", "value": "Open", "hint": "欢迎联系合作", "icon": "i-lucide-zap" }, "children": [] },
-    "cta": { "type": "LinkButton", "props": { "title": "访问官网", "subtitle": "了解完整产品介绍", "url": "https://example.com", "icon": "i-lucide-globe", "badge": "NEW", "highlight": true }, "children": [] },
-    "copy": { "type": "ActionButton", "props": { "label": "一键复制联系邮箱", "hint": "hi@example.com", "icon": "i-lucide-copy", "variant": "soft" }, "on": { "press": { "action": "copy_text", "params": { "text": "hi@example.com", "successMessage": "已复制邮箱" } } }, "children": [] },
-    "footer": { "type": "Text", "props": { "content": "Powered by Redirector", "variant": "muted", "align": "center" }, "children": [] }
+    "root": { "type": "Stack", "props": { "direction": "vertical", "gap": "md", "align": "stretch" }, "children": ["<child-key-1>", "<child-key-2>"] },
+    "<child-key-1>": { "type": "<ComponentName>", "props": { "...": "..." }, "children": [] },
+    "<child-key-2>": { "type": "<ActionComponent>", "props": { "...": "..." }, "on": { "press": { "action": "copy_text", "params": { "text": "..." } } }, "children": [] }
   }
 }`
 
@@ -528,9 +581,9 @@ export function buildCardAiPrompt(options: BuildCardAiPromptOptions = {}): strin
       '',
       COMPACT_CATALOG_SPEC_REFERENCE,
       '',
-      '## 完整输出示例',
+      '## 顶层 JSON 结构约定',
       '```json',
-      MINIMAL_JSON_EXAMPLE,
+      SPEC_SCHEMA_SKELETON,
       '```',
     ].join('\n')
   }
@@ -542,18 +595,23 @@ export function buildCardAiPrompt(options: BuildCardAiPromptOptions = {}): strin
     `> 完整 Skill Raw 规范链接（若支持联网可优先读取最新版本）：${skillRawUrl}`,
     '',
     COMPACT_CATALOG_SPEC_REFERENCE,
-    '',
-    '## 输出示例（格式参考）',
-    '```json',
-    MINIMAL_JSON_EXAMPLE,
-    '```',
   ]
+
+  if (mode !== 'refine') {
+    lines.push(
+      '',
+      '## 顶层 JSON 结构约定',
+      '```json',
+      SPEC_SCHEMA_SKELETON,
+      '```',
+    )
+  }
 
   if (mode === 'system') {
     lines.push(
       '',
       '## 对话工作方式',
-      '当用户描述想要的个人主页、品牌导航页、产品发布页或 Bento 聚合名片时，请直接输出一个合法的 ```json 代码块（符合上述 Catalog 与全部校验规则），不要夹杂非法组件名、注释或尾随逗号，以便用户一键粘贴生效。',
+      '当用户描述想要的个人主页、媒体发行页 (Smart Link)、品牌导航页或 Bento 聚合名片时，请直接输出一个合法的 ```json 代码块（符合上述 Catalog 与全部校验规则），不要夹杂非法组件名、注释或尾随逗号，以便用户一键粘贴生效。',
     )
     return lines.join('\n')
   }
@@ -787,6 +845,14 @@ export interface StandardCardLike {
   bio?: string
   avatarUrl?: string
   badge?: string
+  audioPreview?: {
+    url?: string
+    title?: string
+    artist?: string
+  }
+  theme?: {
+    layout?: string
+  }
   socials?: Array<{
     platform: CardCatalogSocialPlatform
     url: string
@@ -798,6 +864,9 @@ export interface StandardCardLike {
     subtitle?: string
     url: string
     icon?: string
+    brandLogo?: string
+    logoUrl?: string
+    actionText?: string
     badge?: string
     highlight?: boolean
     enabled?: boolean
@@ -807,17 +876,40 @@ export interface StandardCardLike {
 
 /**
  * Converts a standard Redirector card configuration into an equivalent json-render Spec
- * so users can seamlessly upgrade any existing card to freeform Bento layout.
+ * so users can seamlessly upgrade any existing card (standard or Smart Link) to freeform layout.
  */
 export function cardToJsonRenderSpec(card: StandardCardLike): CardJsonSpec {
-  const rootChildren: string[] = ['profile']
+  const isSmartLink = card.theme?.layout === 'smartlink'
+    || Boolean(card.audioPreview?.url?.trim())
+    || (card.links ?? []).some(l => Boolean(l.brandLogo?.trim()))
+
+  const rootChildren: string[] = [isSmartLink ? 'hero' : 'profile']
   const elements: Spec['elements'] = {
     root: {
       type: 'Stack',
       props: { direction: 'vertical', gap: 'md', align: 'stretch' },
       children: rootChildren,
     },
-    profile: {
+  }
+
+  if (isSmartLink) {
+    elements.hero = {
+      type: 'MediaHero',
+      props: {
+        coverUrl: card.avatarUrl?.trim() || undefined,
+        title: card.title?.trim() || '未命名发行页',
+        subtitle: card.subtitle?.trim() || null,
+        badge: card.badge?.trim() || null,
+        audioUrl: card.audioPreview?.url?.trim() || undefined,
+        audioArtist: card.audioPreview?.artist?.trim() || null,
+        audioTitle: card.audioPreview?.title?.trim() || null,
+        align: 'center',
+      },
+      children: [],
+    }
+  }
+  else {
+    elements.profile = {
       type: 'ProfileHeader',
       props: {
         title: card.title?.trim() || '我的聚合页',
@@ -828,7 +920,7 @@ export function cardToJsonRenderSpec(card: StandardCardLike): CardJsonSpec {
         align: 'center',
       },
       children: [],
-    },
+    }
   }
 
   const socials = (card.socials ?? []).filter(s => s.url?.trim())
@@ -852,27 +944,56 @@ export function cardToJsonRenderSpec(card: StandardCardLike): CardJsonSpec {
   if (enabledLinks.length > 0) {
     const linkIds: string[] = []
     enabledLinks.slice(0, 30).forEach((link, idx) => {
-      const key = `link-${idx + 1}`
+      const key = isSmartLink ? `service-${idx + 1}` : `link-${idx + 1}`
       linkIds.push(key)
-      elements[key] = {
-        type: 'LinkButton',
-        props: {
-          title: link.title,
-          subtitle: link.subtitle?.trim() || null,
-          url: link.url,
-          icon: link.icon?.trim() || 'i-lucide-arrow-up-right',
-          badge: link.badge?.trim() || null,
-          highlight: Boolean(link.highlight),
-        },
-        children: [],
+      if (isSmartLink) {
+        elements[key] = {
+          type: 'ServiceRow',
+          props: {
+            title: link.title,
+            url: link.url,
+            brandLogo: link.brandLogo?.trim() || null,
+            logoUrl: link.logoUrl?.trim() || undefined,
+            icon: link.icon?.trim() || 'i-lucide-music',
+            subtitle: link.subtitle?.trim() || null,
+            actionText: link.actionText?.trim() || null,
+            badge: link.badge?.trim() || null,
+            highlight: Boolean(link.highlight),
+          },
+          children: [],
+        }
+      }
+      else {
+        elements[key] = {
+          type: 'LinkButton',
+          props: {
+            title: link.title,
+            subtitle: link.subtitle?.trim() || null,
+            url: link.url,
+            icon: link.icon?.trim() || 'i-lucide-arrow-up-right',
+            badge: link.badge?.trim() || null,
+            highlight: Boolean(link.highlight),
+          },
+          children: [],
+        }
       }
     })
 
-    rootChildren.push('links-stack')
-    elements['links-stack'] = {
-      type: 'Stack',
-      props: { direction: 'vertical', gap: 'sm', align: 'stretch' },
-      children: linkIds,
+    if (isSmartLink) {
+      rootChildren.push('services')
+      elements.services = {
+        type: 'ServiceList',
+        props: { variant: 'card' },
+        children: linkIds,
+      }
+    }
+    else {
+      rootChildren.push('links-stack')
+      elements['links-stack'] = {
+        type: 'Stack',
+        props: { direction: 'vertical', gap: 'sm', align: 'stretch' },
+        children: linkIds,
+      }
     }
   }
 
@@ -900,7 +1021,13 @@ export interface CardJsonPreset {
   name: string
   description: string
   icon: string
-  build: (context?: { title?: string, subtitle?: string, domain?: string }) => CardJsonSpec
+  recommendedTheme?: {
+    preset?: 'minimal' | 'glass' | 'midnight' | 'sunset' | 'forest' | 'ocean'
+    backgroundType?: 'preset' | 'cover-blur'
+    surfaceStyle?: 'default' | 'frameless' | 'glass' | 'solid'
+    cardMaxWidth?: 'sm' | 'md' | 'lg' | 'xl'
+  }
+  build: (context?: { title?: string, subtitle?: string, domain?: string, avatarUrl?: string, currentCard?: StandardCardLike }) => CardJsonSpec
 }
 
 export const CARD_JSON_PRESETS: readonly CardJsonPreset[] = [
@@ -1261,7 +1388,103 @@ export const CARD_JSON_PRESETS: readonly CardJsonPreset[] = [
       },
     }),
   },
+  {
+    id: 'smartlink-release',
+    name: '媒体发行页 (Smart Link)',
+    description: '封面高斯模糊 + 音频试听 + 横版品牌服务列表（可自由混搭 Bento）',
+    icon: 'i-lucide-disc-3',
+    recommendedTheme: {
+      preset: 'minimal',
+      backgroundType: 'cover-blur',
+      surfaceStyle: 'frameless',
+      cardMaxWidth: 'sm',
+    },
+    build: (ctx) => {
+      const existingLinks = (ctx?.currentCard?.links ?? []).filter(l => l.enabled !== false && l.url?.trim() && l.title?.trim())
+      if (ctx?.currentCard && existingLinks.length > 0) {
+        return cardToJsonRenderSpec({
+          ...ctx.currentCard,
+          theme: { layout: 'smartlink' },
+        })
+      }
+
+      const starterBrands = BRAND_LOGO_LIBRARY.filter(b => b.category === 'music' || b.id === 'youtube').slice(0, 7)
+      const serviceIds: string[] = []
+      const elements: Spec['elements'] = {
+        root: {
+          type: 'Stack',
+          props: { direction: 'vertical', gap: 'md', align: 'stretch' },
+          children: ['hero', 'services', 'footer'],
+        },
+        hero: {
+          type: 'MediaHero',
+          props: {
+            coverUrl: ctx?.avatarUrl?.trim() || ctx?.currentCard?.avatarUrl?.trim() || undefined,
+            title: ctx?.title?.trim() && ctx.title.trim() !== '新聚合卡片'
+              ? ctx.title.trim()
+              : '未命名发行页',
+            subtitle: ctx?.subtitle?.trim() && !ctx.subtitle.trim().startsWith('@')
+              ? ctx.subtitle.trim()
+              : '选择收听平台',
+            align: 'center',
+          },
+          children: [],
+        },
+        services: {
+          type: 'ServiceList',
+          props: { variant: 'card' },
+          children: serviceIds,
+        },
+        footer: {
+          type: 'Text',
+          props: {
+            content: ctx?.currentCard?.footerText?.trim() || (ctx?.domain ? `Powered by ${ctx.domain}` : 'Powered by Redirector'),
+            variant: 'muted',
+            align: 'center',
+          },
+          children: [],
+        },
+      }
+
+      starterBrands.forEach((brand, idx) => {
+        const key = `service-${idx + 1}`
+        serviceIds.push(key)
+        elements[key] = {
+          type: 'ServiceRow',
+          props: {
+            title: brand.label,
+            url: brand.defaultUrl,
+            brandLogo: brand.id,
+            actionText: brand.defaultActionText,
+          },
+          children: [],
+        }
+      })
+
+      return {
+        root: 'root',
+        elements,
+      }
+    },
+  },
 ]
+
+/**
+ * Extracts the first MediaHero coverUrl from a json-render Spec so `cover-blur`
+ * backgrounds automatically derive from MediaHero artwork even if card.avatarUrl is empty.
+ */
+export function extractMediaHeroCoverUrl(spec: CardJsonSpec | undefined): string | null {
+  if (!spec?.elements) return null
+  for (const el of Object.values(spec.elements)) {
+    if (el.type === 'MediaHero' && el.props && typeof el.props === 'object') {
+      const cover = (el.props as Record<string, unknown>).coverUrl
+      if (typeof cover === 'string' && cover.trim()) {
+        return cover.trim()
+      }
+    }
+  }
+  return null
+}
 
 /**
  * Extracts clickable links and social handles from a json-render Spec so public
@@ -1295,7 +1518,7 @@ export function extractLinksFromJsonSpec(spec: CardJsonSpec | undefined): {
         }
       }
     }
-    else if (el.type === 'LinkButton' && typeof props.title === 'string' && typeof props.url === 'string') {
+    else if ((el.type === 'LinkButton' || el.type === 'ServiceRow') && typeof props.title === 'string' && typeof props.url === 'string') {
       links.push({
         title: props.title,
         subtitle: typeof props.subtitle === 'string' && props.subtitle ? props.subtitle : undefined,

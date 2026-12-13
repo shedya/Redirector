@@ -370,10 +370,18 @@ function applyJsonPreset(presetId: string) {
   if (!preset) return
   commitHistoryNow()
   draft.value.renderMode = 'json-render'
+  if (preset.recommendedTheme) {
+    if (preset.recommendedTheme.preset) draft.value.theme.preset = preset.recommendedTheme.preset
+    if (preset.recommendedTheme.backgroundType) draft.value.theme.backgroundType = preset.recommendedTheme.backgroundType
+    if (preset.recommendedTheme.surfaceStyle) draft.value.theme.surfaceStyle = preset.recommendedTheme.surfaceStyle
+    if (preset.recommendedTheme.cardMaxWidth) draft.value.theme.cardMaxWidth = preset.recommendedTheme.cardMaxWidth
+  }
   draft.value.jsonSpec = preset.build({
     title: draft.value.title,
     subtitle: draft.value.subtitle,
     domain: activeDomain.value || undefined,
+    avatarUrl: draft.value.avatarUrl,
+    currentCard: draft.value,
   })
   syncJsonTextFromDraft()
   toast.add({
@@ -559,7 +567,7 @@ const buttonStyleOptions = [
 const layoutOptions = [
   { label: '标准舒展', value: 'centered' },
   { label: '紧凑模式', value: 'compact' },
-  { label: '媒体发行页 (Smart Link · 仿 Linkfire)', value: 'smartlink' },
+  { label: '媒体发行页 (Smart Link)', value: 'smartlink' },
 ]
 
 const backgroundTypeOptions: Array<{ label: string, value: CardBackgroundType, icon: string }> = [
@@ -801,30 +809,29 @@ function enableSmartLinkMode() {
 function applySmartLinkStarter() {
   enableSmartLinkMode()
   if (!draft.value.title || draft.value.title === '新聚合卡片') {
-    draft.value.title = 'Artist Name\nNew Single Title\nEnglish Version'
+    draft.value.title = '未命名发行页'
   }
   if (!draft.value.subtitle || draft.value.subtitle.startsWith('@')) {
-    draft.value.subtitle = '选择音乐服务'
+    draft.value.subtitle = '选择收听平台'
   }
   const ts = Date.now().toString(36)
-  draft.value.links = [
-    { id: `sl_${ts}_1`, title: 'Apple Music', subtitle: '', url: 'https://music.apple.com', icon: 'i-simple-icons-applemusic', brandLogo: 'apple-music', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_2`, title: 'iTunes Store', subtitle: '', url: 'https://music.apple.com', icon: 'i-simple-icons-itunes', brandLogo: 'itunes-store', logoUrl: undefined, actionText: '下载', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_3`, title: 'Spotify', subtitle: '', url: 'https://open.spotify.com', icon: 'i-simple-icons-spotify', brandLogo: 'spotify', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_4`, title: 'YouTube', subtitle: '', url: 'https://youtube.com', icon: 'i-simple-icons-youtube', brandLogo: 'youtube', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_5`, title: 'YouTube Music', subtitle: '', url: 'https://music.youtube.com', icon: 'i-simple-icons-youtubemusic', brandLogo: 'youtube-music', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_6`, title: 'TIDAL', subtitle: '', url: 'https://tidal.com', icon: 'i-simple-icons-tidal', brandLogo: 'tidal', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_7`, title: 'Deezer', subtitle: '', url: 'https://deezer.com', icon: 'i-simple-icons-deezer', brandLogo: 'deezer', logoUrl: undefined, actionText: '播放', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_8`, title: 'LISTEN', subtitle: '', url: 'https://example.com/single', icon: 'i-lucide-headphones', brandLogo: 'listen', logoUrl: undefined, actionText: 'ORIGINAL', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_9`, title: 'LISTEN Remix', subtitle: '', url: 'https://example.com/remix', icon: 'i-lucide-headphones', brandLogo: 'listen', logoUrl: undefined, actionText: 'REMIX', badge: '', highlight: false, enabled: true },
-    { id: `sl_${ts}_10`, title: '邮件订阅', subtitle: '', url: 'mailto:hello@example.com', icon: 'i-lucide-mail', brandLogo: 'newsletter', logoUrl: undefined, actionText: 'Join', badge: '', highlight: false, enabled: true },
-  ]
-  if (!draft.value.footerText || draft.value.footerText.startsWith('Powered by')) {
-    draft.value.footerText = 'This page may contain affiliate links.\n© All rights reserved.'
-  }
+  const starterBrands = BRAND_LOGO_LIBRARY.filter(b => b.category === 'music' || b.id === 'youtube').slice(0, 7)
+  draft.value.links = starterBrands.map((brand, idx) => ({
+    id: `sl_${ts}_${idx + 1}`,
+    title: brand.label,
+    subtitle: '',
+    url: brand.defaultUrl,
+    icon: brand.fallbackIcon,
+    brandLogo: brand.id,
+    logoUrl: undefined,
+    actionText: brand.defaultActionText,
+    badge: '',
+    highlight: false,
+    enabled: true,
+  }))
   toast.add({
-    title: '已套用 Linkfire 媒体发行页模板',
-    description: '已自动填入内置横版品牌 Logo，补上专辑封面图与音频试听直链即可预览完整效果。',
+    title: '已套用媒体发行页 (Smart Link) 模板',
+    description: '已自动填入常用平台横版 Logo，补上封面图与音频试听直链即可预览完整效果。',
     color: 'success',
     icon: 'i-lucide-disc-3',
   })
@@ -1209,11 +1216,11 @@ async function deleteCurrentCard() {
 
                   <div class="flex flex-wrap items-center justify-between gap-2 border-t border-muted/70 pt-2.5">
                     <span class="text-[11px] text-muted">
-                      想快速搭建仿 Linkfire 音乐 / 播客 / 媒体发行页（封面高斯模糊背景 + 音频试听 + 品牌服务列表）？
+                      想快速搭建音乐 / 播客 / 媒体发行页（封面高斯模糊背景 + 音频试听 + 横版品牌服务列表）？
                     </span>
                     <UButton
                       type="button"
-                      label="一键套用 Linkfire 发行页示例"
+                      label="一键套用媒体发行页模板"
                       icon="i-lucide-sparkles"
                       color="primary"
                       variant="soft"
@@ -1257,14 +1264,14 @@ async function deleteCurrentCard() {
 
                 <div class="grid gap-4 sm:grid-cols-2">
                   <UFormField
-                    :label="draft.theme.layout === 'smartlink' ? '展示标题（支持换行：歌手 / 曲目 / 版本）' : '展示标题'"
+                    :label="draft.theme.layout === 'smartlink' ? '展示标题（支持换行：艺人 / 作品 / 版本）' : '展示标题'"
                     required
                   >
                     <UTextarea
                       v-if="draft.theme.layout === 'smartlink'"
                       v-model="draft.title"
                       :rows="3"
-                      placeholder="aespa&#10;KISS N TELL&#10;English Version"
+                      placeholder="艺人或作者名&#10;作品标题&#10;版本说明（可选）"
                       class="w-full"
                     />
                     <UInput v-else v-model="draft.title" placeholder="我的个人主页" class="w-full" />
@@ -1281,7 +1288,7 @@ async function deleteCurrentCard() {
                   >
                     <UInput
                       v-model="draft.subtitle"
-                      :placeholder="draft.theme.layout === 'smartlink' ? '选择音乐服务' : '@handle'"
+                      :placeholder="draft.theme.layout === 'smartlink' ? '选择收听平台' : '@handle'"
                       class="w-full"
                     />
                   </UFormField>
@@ -1319,10 +1326,10 @@ async function deleteCurrentCard() {
                   </UFormField>
                   <div class="grid gap-3 sm:grid-cols-2">
                     <UFormField label="左上角艺人名" hint="可选">
-                      <UInput v-model="audioPreviewArtist" placeholder="aespa" size="sm" class="w-full" />
+                      <UInput v-model="audioPreviewArtist" placeholder="艺人 / 创作者" size="sm" class="w-full" />
                     </UFormField>
                     <UFormField label="左上角曲目名" hint="可选">
-                      <UInput v-model="audioPreviewTitle" placeholder="KISS N TELL..." size="sm" class="w-full" />
+                      <UInput v-model="audioPreviewTitle" placeholder="曲目 / 节目标题" size="sm" class="w-full" />
                     </UFormField>
                   </div>
                 </div>
@@ -1958,7 +1965,7 @@ async function deleteCurrentCard() {
                     v-if="draft.theme.backgroundType === 'cover-blur'"
                     class="rounded-lg border border-muted bg-elevated px-3 py-2 text-xs text-muted"
                   >
-                    将自动提取「基础信息」中的封面/头像图生成全屏高斯模糊氛围背景（仿 Linkfire 效果）；如尚未填写封面图则回退当前预设背景。
+                    将自动提取封面/头像图（含 json-render 的 MediaHero 封面）生成全屏高斯模糊氛围背景；如尚未填写封面图则回退当前预设背景。
                   </p>
 
                   <UFormField
