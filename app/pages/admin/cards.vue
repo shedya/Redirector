@@ -4,6 +4,7 @@ import {
   buildCardAiPrompt,
   CARD_CATALOG_REFERENCE,
   CARD_JSON_PRESETS,
+  CARD_SKILL_RAW_URL,
   cardToJsonRenderSpec,
   parseAiCardSpecOutput,
   validateCardJsonSpec,
@@ -524,6 +525,26 @@ async function copyAiPrompt(mode: CardAiPromptMode) {
     promptModalOpen.value = true
     toast.add({
       title: '剪贴板写入受限，已打开预览弹窗供手动复制',
+      color: 'warning',
+    })
+  }
+}
+
+async function copySkillRawUrl() {
+  if (!import.meta.client) return
+  try {
+    await navigator.clipboard.writeText(CARD_SKILL_RAW_URL)
+    toast.add({
+      title: '已复制 Skill Raw 链接',
+      description: CARD_SKILL_RAW_URL,
+      color: 'success',
+      icon: 'i-lucide-link',
+    })
+  }
+  catch {
+    promptModalOpen.value = true
+    toast.add({
+      title: '剪贴板写入受限，请在弹窗顶部手动复制 Skill Raw 链接',
       color: 'warning',
     })
   }
@@ -1416,6 +1437,15 @@ async function deleteCurrentCard() {
                       variant="outline"
                       size="xs"
                       @click="copyAiPrompt('system')"
+                    />
+                    <UButton
+                      type="button"
+                      label="复制 Skill Raw 链接"
+                      icon="i-lucide-link"
+                      color="neutral"
+                      variant="outline"
+                      size="xs"
+                      @click="copySkillRawUrl"
                     />
                     <UButton
                       type="button"
@@ -2313,6 +2343,30 @@ async function deleteCurrentCard() {
                 :color="aiPromptPreviewMode === 'skill' ? 'primary' : 'neutral'"
                 :variant="aiPromptPreviewMode === 'skill' ? 'solid' : 'outline'"
                 @click="aiPromptPreviewMode = 'skill'"
+              />
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-muted bg-default px-3 py-2">
+              <div class="flex min-w-0 flex-1 items-center gap-2">
+                <UIcon name="i-lucide-link" class="size-3.5 shrink-0 text-primary" />
+                <span class="shrink-0 text-[11px] font-medium text-muted">Skill Raw：</span>
+                <a
+                  :href="CARD_SKILL_RAW_URL"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="truncate font-mono text-[11px] text-primary hover:underline"
+                >
+                  {{ CARD_SKILL_RAW_URL }}
+                </a>
+              </div>
+              <UButton
+                type="button"
+                label="复制 Raw 链接"
+                icon="i-lucide-copy"
+                color="neutral"
+                variant="outline"
+                size="xs"
+                @click="copySkillRawUrl"
               />
             </div>
 

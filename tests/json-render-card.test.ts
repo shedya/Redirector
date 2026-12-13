@@ -5,6 +5,7 @@ import {
   CARD_CATALOG_REFERENCE,
   CARD_JSON_PRESETS,
   CARD_JSON_SPEC_MAX_ELEMENTS,
+  CARD_SKILL_RAW_URL,
   cardToJsonRenderSpec,
   extractLinksFromJsonSpec,
   getCardCatalogPrompt,
@@ -218,6 +219,7 @@ describe('json-render card catalog & validation', () => {
     expect(createPrompt).toContain('极客 Bento 名片')
     expect(createPrompt).toContain('LinkTile')
     expect(createPrompt).toContain('copy_text')
+    expect(createPrompt).toContain(CARD_SKILL_RAW_URL)
 
     const starterSpec = CARD_JSON_PRESETS[0]!.build({ title: 'Shedya' })
     const refinePrompt = buildCardAiPrompt({
@@ -228,14 +230,17 @@ describe('json-render card catalog & validation', () => {
     expect(refinePrompt).toContain('当前已有 JSON Spec')
     expect(refinePrompt).toContain('把指标卡改成 3 列')
     expect(refinePrompt).toContain('"stats-grid"')
+    expect(refinePrompt).toContain(CARD_SKILL_RAW_URL)
 
     const systemPrompt = buildCardAiPrompt({ mode: 'system' })
     expect(systemPrompt).toContain('受控组件白名单')
+    expect(systemPrompt).toContain(CARD_SKILL_RAW_URL)
     expect(systemPrompt).not.toContain('当前卡片上下文')
 
     const skillMarkdown = buildCardAiPrompt({ mode: 'skill' })
     expect(skillMarkdown).toContain('name: redirector-card-json-render')
     expect(skillMarkdown).toContain('受控组件白名单')
+    expect(skillMarkdown).toContain(CARD_SKILL_RAW_URL)
   })
 
   it('smartly parses AI responses from Markdown fences, wrapped jsonSpec, and JSONL patches', () => {

@@ -442,6 +442,8 @@ export function getCardCatalogPrompt(): string {
   })
 }
 
+export const CARD_SKILL_RAW_URL = 'https://raw.githubusercontent.com/shedya/Redirector/main/.agents/skills/redirector-card-json-render/SKILL.md'
+
 export type CardAiPromptMode = 'create' | 'refine' | 'system' | 'skill'
 
 export interface BuildCardAiPromptOptions {
@@ -454,6 +456,7 @@ export interface BuildCardAiPromptOptions {
   themePreset?: string
   currentSpec?: CardJsonSpec
   currentCard?: StandardCardLike
+  skillRawUrl?: string
 }
 
 const COMPACT_CATALOG_SPEC_REFERENCE = `## 受控组件白名单（仅允许使用以下 14 个组件）
@@ -508,6 +511,7 @@ const MINIMAL_JSON_EXAMPLE = `{
  */
 export function buildCardAiPrompt(options: BuildCardAiPromptOptions = {}): string {
   const mode = options.mode ?? 'create'
+  const skillRawUrl = options.skillRawUrl?.trim() || CARD_SKILL_RAW_URL
 
   if (mode === 'skill') {
     return [
@@ -517,6 +521,8 @@ export function buildCardAiPrompt(options: BuildCardAiPromptOptions = {}): strin
       '---',
       '',
       '# Redirector Card Layout Authoring (json-render)',
+      '',
+      `> Skill Raw 链接：${skillRawUrl}`,
       '',
       '为 Redirector 聚合卡片生成安全、受控的 `@json-render/vue` JSON Spec，构建时静态预渲染且 0 Worker 额度消耗。',
       '',
@@ -532,6 +538,8 @@ export function buildCardAiPrompt(options: BuildCardAiPromptOptions = {}): strin
   const lines: string[] = [
     '你是 Redirector 聚合卡片页（json-render）专业设计师与 JSON 生成器。',
     '请严格按照下方受控组件 Catalog 生成可直接粘贴到 Redirector 后台「自由布局 (JSON)」编辑器的单个合法 JSON Spec。',
+    '',
+    `> 完整 Skill Raw 规范链接（若支持联网可优先读取最新版本）：${skillRawUrl}`,
     '',
     COMPACT_CATALOG_SPEC_REFERENCE,
     '',
