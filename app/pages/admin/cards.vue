@@ -35,6 +35,7 @@ import {
   COMMON_LINK_ICONS,
   SOCIAL_PLATFORM_META,
 } from '~~/shared/utils/card-themes'
+import { HistoryStack } from '~~/shared/utils/history-stack'
 import { generateRandomSlug } from '~~/shared/utils/random-slug'
 import { extractErrorMessage } from '~/composables/useAdminState'
 
@@ -113,6 +114,135 @@ function createEmptyCard(): CardConfig {
 }
 
 const draft = ref<CardConfig>(createEmptyCard())
+
+const draftHistory = new HistoryStack<CardConfig>(draft.value, { maxSize: 60 })
+const historyTick = ref(0)
+let historyCommitTimer: ReturnType<typeof setTimeout> | null = null
+let isApplyingHistory = false
+
+const canUndo = computed(() => {
+  void historyTick.value
+  return draftHistory.canUndo
+})
+const canRedo = computed(() => {
+  void historyTick.value
+  return draftHistory.canRedo
+})
+const undoCount = computed(() => {
+  void historyTick.value
+  return draftHistory.undoCount
+})
+const redoCount = computed(() => {
+  void historyTick.value
+  return draftHistory.redoCount
+})
+
+function clearHistoryCommitTimer() {
+  if (historyCommitTimer) {
+    clearTimeout(historyCommitTimer)
+    historyCommitTimer = null
+  }
+}
+
+function commitHistoryNow() {
+  clearHistoryCommitTimer()
+  if (draftHistory.commitPending()) {
+    historyTick.value++
+  }
+}
+
+function resetDraftHistory(value: CardConfig) {
+  clearHistoryCommitTimer()
+  draftHistory.reset(value)
+  historyTick.value++
+}
+
+function replaceDraftHistoryPresent(value: CardConfig) {
+  clearHistoryCommitTimer()
+  draftHistory.replacePresent(value)
+  historyTick.value++
+}
+
+function applyDraftWithoutRecording(next: CardConfig) {
+  clearHistoryCommitTimer()
+  isApplyingHistory = true
+  draft.value = next
+  syncJsonTextFromDraft()
+  nextTick(() => {
+    isApplyingHistory = false
+  })
+}
+
+function undoDraft() {
+  clearHistoryCommitTimer()
+  const previous = draftHistory.undo()
+  if (!previous) return
+  historyTick.value++
+  applyDraftWithoutRecording(previous)
+}
+
+function redoDraft() {
+  clearHistoryCommitTimer()
+  const next = draftHistory.redo()
+  if (!next) return
+  historyTick.value++
+  applyDraftWithoutRecording(next)
+}
+
+watch(draft, (val) => {
+  if (isApplyingHistory) return
+  draftHistory.stage(val)
+  historyTick.value++
+  clearHistoryCommitTimer()
+  historyCommitTimer = setTimeout(() => {
+    historyCommitTimer = null
+    if (draftHistory.commitPending()) {
+      historyTick.value++
+    }
+  }, 400)
+}, { deep: true })
+
+function isTextEditingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  if (target.tagName === 'TEXTAREA') return true
+  if (target.tagName === 'INPUT') {
+    const type = (target as HTMLInputElement).type.toLowerCase()
+    return !['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset'].includes(type)
+  }
+  return false
+}
+
+function handleEditorKeydown(event: KeyboardEvent) {
+  if (!activeDomain.value || cardPreviewModalOpen.value || promptModalOpen.value) return
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+  if (isTextEditingTarget(event.target)) return
+
+  const key = event.key.toLowerCase()
+  if (key === 'z' && !event.shiftKey) {
+    if (!draftHistory.canUndo) return
+    event.preventDefault()
+    undoDraft()
+  }
+  else if ((key === 'z' && event.shiftKey) || (key === 'y' && !event.metaKey)) {
+    if (!draftHistory.canRedo) return
+    event.preventDefault()
+    redoDraft()
+  }
+}
+
+onMounted(() => {
+  if (import.meta.client) {
+    window.addEventListener('keydown', handleEditorKeydown)
+  }
+})
+
+onBeforeUnmount(() => {
+  clearHistoryCommitTimer()
+  if (import.meta.client) {
+    window.removeEventListener('keydown', handleEditorKeydown)
+  }
+})
 
 const audioPreviewUrl = computed({
   get: () => draft.value.audioPreview?.url ?? '',
@@ -211,6 +341,7 @@ function handleJsonSpecTextInput(rawText: string) {
 }
 
 function setRenderMode(mode: CardRenderMode) {
+  commitHistoryNow()
   draft.value.renderMode = mode
   if (mode === 'json-render') {
     if (!draft.value.jsonSpec) {
@@ -222,6 +353,7 @@ function setRenderMode(mode: CardRenderMode) {
 }
 
 function convertStandardToJsonSpec() {
+  commitHistoryNow()
   draft.value.renderMode = 'json-render'
   draft.value.jsonSpec = cardToJsonRenderSpec(draft.value)
   syncJsonTextFromDraft()
@@ -235,6 +367,7 @@ function convertStandardToJsonSpec() {
 function applyJsonPreset(presetId: string) {
   const preset = CARD_JSON_PRESETS.find(p => p.id === presetId)
   if (!preset) return
+  commitHistoryNow()
   draft.value.renderMode = 'json-render'
   draft.value.jsonSpec = preset.build({
     title: draft.value.title,
@@ -285,6 +418,7 @@ const previewAiPromptText = computed(() => getPromptForMode(aiPromptPreviewMode.
 function applySmartParsedText(raw: string): boolean {
   const parsed = parseAiCardSpecOutput(raw, draft.value.jsonSpec)
   if (parsed.valid && parsed.spec) {
+    commitHistoryNow()
     draft.value.renderMode = 'json-render'
     draft.value.jsonSpec = parsed.spec
     syncJsonTextFromDraft()
@@ -500,12 +634,13 @@ const brandLogoOptions: Array<{ label: string, value: string }> = [
   })),
 ]
 
-async function loadCards(preferSlug?: string) {
+async function loadCards(preferSlug?: string, options: { preserveHistory?: boolean } = {}) {
   if (!activeDomain.value) {
     cards.value = []
     selectedOriginalSlug.value = null
-    draft.value = createEmptyCard()
-    syncJsonTextFromDraft()
+    const empty = createEmptyCard()
+    applyDraftWithoutRecording(empty)
+    resetDraftHistory(empty)
     return
   }
 
@@ -519,7 +654,7 @@ async function loadCards(preferSlug?: string) {
     const targetSlug = preferSlug ?? selectedOriginalSlug.value ?? res.cards[0]?.slug ?? null
     const found = targetSlug ? res.cards.find(c => c.slug === targetSlug) : null
     if (found) {
-      selectCard(found)
+      selectCard(found, options)
     }
     else {
       startNewCard()
@@ -542,7 +677,7 @@ watch(activeDomain, () => {
   loadCards()
 }, { immediate: true })
 
-function selectCard(card: CardConfig) {
+function selectCard(card: CardConfig, options: { preserveHistory?: boolean } = {}) {
   selectedOriginalSlug.value = card.slug
   const cloned = JSON.parse(JSON.stringify(card)) as CardConfig
   cloned.theme = {
@@ -560,18 +695,25 @@ function selectCard(card: CardConfig) {
     logoUrl: link.logoUrl,
     actionText: link.actionText ?? '',
   }))
-  draft.value = cloned
-  syncJsonTextFromDraft()
+  applyDraftWithoutRecording(cloned)
+  if (options.preserveHistory) {
+    replaceDraftHistoryPresent(cloned)
+  }
+  else {
+    resetDraftHistory(cloned)
+  }
 }
 
 function startNewCard() {
   selectedOriginalSlug.value = null
-  draft.value = createEmptyCard()
-  syncJsonTextFromDraft()
+  const empty = createEmptyCard()
+  applyDraftWithoutRecording(empty)
+  resetDraftHistory(empty)
   editorTab.value = 'basic'
 }
 
 function randomizeCardSlug() {
+  commitHistoryNow()
   draft.value.slug = generateRandomSlug({
     length: 6,
     existing: cards.value
@@ -581,6 +723,7 @@ function randomizeCardSlug() {
 }
 
 function addLink() {
+  commitHistoryNow()
   const item: CardLinkItem = {
     id: `lnk_${Date.now().toString(36)}_${draft.value.links.length}`,
     title: '新链接按钮',
@@ -598,6 +741,7 @@ function addLink() {
 }
 
 function addBrandLink(entry: BrandLogoEntry) {
+  commitHistoryNow()
   const item: CardLinkItem = {
     id: `lnk_${Date.now().toString(36)}_${draft.value.links.length}`,
     title: entry.label,
@@ -614,7 +758,16 @@ function addBrandLink(entry: BrandLogoEntry) {
   draft.value.links.push(item)
 }
 
+function enableStandardMode() {
+  commitHistoryNow()
+  draft.value.renderMode = 'standard'
+  if (draft.value.theme.layout === 'smartlink') {
+    draft.value.theme.layout = 'centered'
+  }
+}
+
 function enableSmartLinkMode() {
+  commitHistoryNow()
   draft.value.renderMode = 'standard'
   draft.value.theme.layout = 'smartlink'
   draft.value.theme.backgroundType = 'cover-blur'
@@ -659,6 +812,7 @@ function applySmartLinkStarter() {
 function moveLink(index: number, delta: -1 | 1) {
   const next = index + delta
   if (next < 0 || next >= draft.value.links.length) return
+  commitHistoryNow()
   const arr = [...draft.value.links]
   const [moved] = arr.splice(index, 1)
   arr.splice(next, 0, moved!)
@@ -666,10 +820,12 @@ function moveLink(index: number, delta: -1 | 1) {
 }
 
 function removeLink(index: number) {
+  commitHistoryNow()
   draft.value.links.splice(index, 1)
 }
 
 function addSocial() {
+  commitHistoryNow()
   const item: CardSocialItem = {
     platform: 'github',
     url: 'https://',
@@ -679,14 +835,17 @@ function addSocial() {
 }
 
 function removeSocial(index: number) {
+  commitHistoryNow()
   draft.value.socials.splice(index, 1)
 }
 
 function setThemePreset(preset: CardThemePreset) {
+  commitHistoryNow()
   draft.value.theme.preset = preset
 }
 
 function setBackgroundType(type: CardBackgroundType) {
+  commitHistoryNow()
   draft.value.theme.backgroundType = type
   if (type === 'solid' && !draft.value.theme.backgroundColor) {
     draft.value.theme.backgroundColor = '#0f172a'
@@ -697,17 +856,20 @@ function setBackgroundType(type: CardBackgroundType) {
 }
 
 function applyGradientPreset(css: string) {
+  commitHistoryNow()
   draft.value.theme.backgroundType = 'gradient'
   draft.value.theme.backgroundGradient = css
 }
 
 function appendCssSelector(selector: string) {
+  commitHistoryNow()
   const current = (draft.value.theme.customCss || '').trimEnd()
   const snippet = `${selector} {\n  \n}`
   draft.value.theme.customCss = current ? `${current}\n\n${snippet}\n` : `${snippet}\n`
 }
 
 function resetThemeAppearance() {
+  commitHistoryNow()
   const currentPreset = draft.value.theme.preset
   draft.value.theme = createDefaultCardTheme(currentPreset)
   toast.add({
@@ -752,7 +914,7 @@ async function saveCard() {
     )
 
     await refreshDomains()
-    await loadCards(res.card.slug)
+    await loadCards(res.card.slug, { preserveHistory: true })
     toast.add({
       title: `卡片 "/${res.card.slug}" 已保存到 D1`,
       description: '预览效果与构建预渲染一致，记得点击「发布上线」同步到边缘节点。',
@@ -810,6 +972,29 @@ async function deleteCurrentCard() {
 
         <template #right>
           <div class="flex items-center gap-2">
+            <div class="inline-flex items-center rounded-lg border border-default bg-default/60 p-0.5">
+              <UButton
+                :label="undoCount > 0 ? `撤回 (${undoCount})` : '撤回'"
+                icon="i-lucide-undo-2"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                :disabled="!activeDomain || !canUndo"
+                title="撤回上一步修改 (Ctrl/⌘ + Z)"
+                @click="undoDraft"
+              />
+              <span class="mx-0.5 h-3.5 w-px bg-default" aria-hidden="true" />
+              <UButton
+                icon="i-lucide-redo-2"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                aria-label="重做"
+                :disabled="!activeDomain || !canRedo"
+                :title="redoCount > 0 ? `重做 (${redoCount} 步 · Ctrl/⌘ + Shift + Z)` : '重做 (Ctrl/⌘ + Shift + Z)'"
+                @click="redoDraft"
+              />
+            </div>
             <UButton
               label="AI 提示词"
               icon="i-lucide-sparkles"
@@ -978,7 +1163,7 @@ async function deleteCurrentCard() {
                         size="xs"
                         :color="draft.renderMode === 'standard' && draft.theme.layout !== 'smartlink' ? 'primary' : 'neutral'"
                         :variant="draft.renderMode === 'standard' && draft.theme.layout !== 'smartlink' ? 'solid' : 'outline'"
-                        @click="draft.renderMode = 'standard'; if (draft.theme.layout === 'smartlink') draft.theme.layout = 'centered'"
+                        @click="enableStandardMode()"
                       />
                       <UButton
                         type="button"
