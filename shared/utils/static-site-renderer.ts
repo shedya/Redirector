@@ -565,11 +565,11 @@ function renderJsonRenderTree(
             ? `<div class="sl-audio-badge">${audioArtist ? `<div class="sl-audio-artist">${escapeHtml(audioArtist)}</div>` : ''}${audioTitle ? `<div class="sl-audio-title">${escapeHtml(audioTitle)}</div>` : ''}</div>`
             : '<span></span>'
           audioHtml = `<audio src="${escapeHtml(heroAudioUrl)}" preload="metadata"></audio>
-            <div class="sl-audio-track"><div data-r-audio-bar class="sl-audio-bar" style="background:${accentColor || '#ff4d2d'}"></div></div>
+            <div class="sl-audio-track"><div data-r-audio-bar class="sl-audio-bar" style="background:${accentColor || '#ffffff'}"></div></div>
             <div class="sl-audio-top">${badgeHtml}<span data-r-audio-time class="sl-audio-time">0:00</span></div>
             <button data-r-audio-btn type="button" class="sl-audio-btn" aria-label="播放试听">
-              <svg class="ic-play" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>
-              <svg class="ic-pause" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+              <svg class="ic-play" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.5 6.3C6.5 4.95 7.98 4.12 9.13 4.82L18.88 10.52C20.01 11.18 20.01 12.82 18.88 13.48L9.13 19.18C7.98 19.88 6.5 19.05 6.5 17.7Z"/></svg>
+              <svg class="ic-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.4"/><rect x="13.5" y="5" width="4" height="14" rx="1.4"/></svg>
             </button>`
         }
 
@@ -818,11 +818,11 @@ export function renderStaticCardHtml(card: CardConfig, options: RenderStaticCard
 
     const audioOverlayHtml = audioUrl
       ? `<audio id="r-audio" src="${escapeHtml(audioUrl)}" preload="metadata"></audio>
-        <div class="sl-audio-track"><div id="r-audio-bar" class="sl-audio-bar" style="background:${customAccent || '#ff4d2d'}"></div></div>
+        <div class="sl-audio-track"><div id="r-audio-bar" class="sl-audio-bar" style="background:${customAccent || '#ffffff'}"></div></div>
         <div class="sl-audio-top">${audioBadgeHtml}<span id="r-audio-time" class="sl-audio-time">0:00</span></div>
         <button id="r-audio-btn" type="button" class="sl-audio-btn" aria-label="播放试听">
-          <svg class="ic-play" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>
-          <svg class="ic-pause" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+          <svg class="ic-play" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.5 6.3C6.5 4.95 7.98 4.12 9.13 4.82L18.88 10.52C20.01 11.18 20.01 12.82 18.88 13.48L9.13 19.18C7.98 19.88 6.5 19.05 6.5 17.7Z"/></svg>
+          <svg class="ic-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.4"/><rect x="13.5" y="5" width="4" height="14" rx="1.4"/></svg>
         </button>`
       : ''
 
@@ -1042,15 +1042,18 @@ h1{margin:0;font-size:${isCompact ? '20px' : '22px'};line-height:1.25;font-weigh
 .sl-cover{position:relative;width:216px;height:216px;border-radius:${smartLinkCoverRadius};overflow:hidden;box-shadow:0 18px 40px -10px rgba(0,0,0,0.3);flex-shrink:0}
 .sl-cover img{display:block;width:100%;height:100%;object-fit:cover}
 .sl-cover-fallback{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:var(--avatar-bg);color:#fff;font-size:18px;font-weight:700}
-.sl-audio-track{position:absolute;top:0;left:0;right:0;height:3px;background:rgba(0,0,0,0.35)}
+.sl-audio-track{position:absolute;top:0;left:0;right:0;height:2.5px;background:rgba(255,255,255,0.16)}
 .sl-audio-bar{height:100%;width:0%;transition:width .15s linear}
-.sl-audio-top{position:absolute;top:8px;left:8px;right:8px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;pointer-events:none}
-.sl-audio-badge{max-width:66%;background:rgba(0,0,0,0.68);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;padding:5px 9px;border-radius:8px;text-align:left}
+.sl-audio-top{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;pointer-events:none}
+.sl-audio-badge{max-width:66%;background:rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.12);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fff;padding:4px 9px;border-radius:8px;text-align:left}
 .sl-audio-artist{font-size:10px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
 .sl-audio-title{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25;margin-top:2px}
-.sl-audio-time{background:rgba(0,0,0,0.68);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:500;padding:4px 8px;border-radius:6px}
-.sl-audio-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:12px;border:1.5px solid rgba(255,255,255,0.65);background:rgba(0,0,0,0.42);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;display:grid;place-items:center;cursor:pointer;transition:transform .15s ease,background .15s ease;box-shadow:0 8px 24px rgba(0,0,0,0.28)}
-.sl-audio-btn:hover{background:rgba(0,0,0,0.58);transform:translate(-50%,-50%) scale(1.05)}
+.sl-audio-time{background:rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.12);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:500;padding:3px 8px;border-radius:9999px}
+.sl-audio-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:48px;height:48px;padding:0;border-radius:9999px;border:1px solid rgba(255,255,255,0.25);background:rgba(15,15,18,0.55);backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);color:#fff;display:grid;place-items:center;cursor:pointer;transition:transform .2s ease,background .2s ease,border-color .2s ease;box-shadow:0 10px 26px -4px rgba(0,0,0,0.45),inset 0 1px 0 rgba(255,255,255,0.22)}
+.sl-audio-btn:hover{background:rgba(15,15,18,0.72);border-color:rgba(255,255,255,0.4);transform:translate(-50%,-50%) scale(1.07)}
+.sl-audio-btn:active{transform:translate(-50%,-50%) scale(0.95)}
+.sl-audio-btn.is-playing{background:rgba(15,15,18,0.42)}
+.sl-audio-btn.is-playing:hover{background:rgba(15,15,18,0.65)}
 .sl-audio-btn .ic-pause{display:none}
 .sl-audio-btn.is-playing .ic-play{display:none}
 .sl-audio-btn.is-playing .ic-pause{display:block}

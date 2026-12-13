@@ -653,21 +653,21 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
           />
 
           <!-- Top Progress Bar -->
-          <div class="absolute inset-x-0 top-0 h-[3px] bg-black/35">
+          <div class="absolute inset-x-0 top-0 h-[2.5px] bg-white/15">
             <div
               class="h-full transition-[width] duration-150"
               :style="{
                 width: `${audioProgressPercent}%`,
-                backgroundColor: customAccent || '#ff4d2d',
+                backgroundColor: customAccent || '#ffffff',
               }"
             />
           </div>
 
           <!-- Top Track Badge & Timer -->
-          <div class="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-2">
+          <div class="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between gap-2">
             <div
               v-if="card.audioPreview?.artist || card.audioPreview?.title"
-              class="max-w-[66%] rounded-lg bg-black/68 px-2.5 py-1.5 text-left text-white backdrop-blur-md"
+              class="max-w-[66%] rounded-lg border border-white/12 bg-black/50 px-2.5 py-1 text-left text-white backdrop-blur-md"
             >
               <p v-if="card.audioPreview?.artist" class="truncate text-[10px] font-medium opacity-85 leading-tight">
                 {{ card.audioPreview.artist }}
@@ -677,7 +677,7 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
               </p>
             </div>
             <span v-else />
-            <span class="rounded-md bg-black/68 px-2 py-1 font-mono text-[11px] font-medium text-white backdrop-blur-md">
+            <span class="rounded-full border border-white/12 bg-black/50 px-2 py-0.5 font-mono text-[10px] font-medium text-white backdrop-blur-md">
               {{ formattedAudioTime }}
             </span>
           </div>
@@ -686,14 +686,32 @@ function handleJsonLinkClick(event: MouseEvent, url: string, title: string) {
           <button
             type="button"
             :aria-label="isAudioPlaying ? uiStrings.pausePreview : uiStrings.playPreview"
-            class="absolute left-1/2 top-1/2 flex size-14 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xl border border-white/60 bg-black/40 text-white shadow-lg backdrop-blur-xs transition-all hover:scale-105 hover:bg-black/55 active:scale-95"
+            class="absolute left-1/2 top-1/2 flex size-12 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/25 text-white backdrop-blur-md transition-all duration-200 hover:scale-[1.07] hover:border-white/40 active:scale-95"
+            :class="isAudioPlaying ? 'bg-zinc-950/42 hover:bg-zinc-950/65' : 'bg-zinc-950/55 hover:bg-zinc-950/72'"
+            style="box-shadow: 0 10px 26px -4px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.22)"
             @click="toggleAudioPreview"
           >
-            <UIcon
-              :name="isAudioPlaying ? 'i-lucide-pause' : 'i-lucide-play'"
-              class="size-7"
-              :class="isAudioPlaying ? '' : 'translate-x-0.5'"
-            />
+            <svg
+              v-if="isAudioPlaying"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <rect x="6.5" y="5" width="4" height="14" rx="1.4" />
+              <rect x="13.5" y="5" width="4" height="14" rx="1.4" />
+            </svg>
+            <svg
+              v-else
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d="M6.5 6.3C6.5 4.95 7.98 4.12 9.13 4.82L18.88 10.52C20.01 11.18 20.01 12.82 18.88 13.48L9.13 19.18C7.98 19.88 6.5 19.05 6.5 17.7Z" />
+            </svg>
           </button>
         </template>
       </div>
