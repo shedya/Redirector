@@ -191,8 +191,12 @@ export function useAdminState() {
     }
   }
 
-  async function publishActiveDomain() {
-    if (!activeDomain.value) return
+  const unpublishedDomains = computed<EnrichedDomainItem[]>(() => {
+    return domains.value.filter(d => d.hasUnpublishedChanges)
+  })
+
+  async function publishDomain(targetDomain: string, opts?: { silentSuccessToast?: boolean }) {
+    if (!targetDomain) return null
     publishing.value = true
     try {
       const res = await $fetch<{
@@ -220,28 +224,30 @@ export function useAdminState() {
           totalFiles?: number
           warnings: string[]
         }
-      }>(`/api/domains/${encodeURIComponent(activeDomain.value)}/publish`, {
+      }>(`/api/domains/${encodeURIComponent(targetDomain)}/publish`, {
         method: 'POST',
       })
 
-      if (res.mode === 'direct') {
-        const bindInfo = res.domainBinding?.status === 'bound'
-          ? ` · 已绑定 ${res.domainBinding.hostname}`
-          : (res.domainBinding?.status === 'warning' ? ` · ${res.domainBinding.message}` : '')
-        toast.add({
-          title: `${res.domain} 已一键直推上线`,
-          description: `Worker: ${res.workerName} · ${res.summary.staticRedirects} 条短链 · ${res.summary.enabledCards} 张卡片 · ${res.deployResult?.totalFiles ?? 0} 个静态文件${bindInfo}`,
-          color: res.domainBinding?.status === 'warning' ? 'warning' : 'success',
-          icon: 'i-lucide-rocket',
-        })
-      }
-      else {
-        toast.add({
-          title: `已触发 ${res.domain} 构建发布`,
-          description: `静态跳转 ${res.summary.staticRedirects} 条 · 动态 ${res.summary.dynamicRedirects} 条 · 卡片 ${res.summary.enabledCards} 个`,
-          color: 'success',
-          icon: 'i-lucide-rocket',
-        })
+      if (!opts?.silentSuccessToast) {
+        if (res.mode === 'direct') {
+          const bindInfo = res.domainBinding?.status === 'bound'
+            ? ` · 已绑定 ${res.domainBinding.hostname}`
+            : (res.domainBinding?.status === 'warning' ? ` · ${res.domainBinding.message}` : '')
+          toast.add({
+            title: `${res.domain} 已一键直推上线`,
+            description: `Worker: ${res.workerName} · ${res.summary.staticRedirects} 条短链 · ${res.summary.enabledCards} 张卡片 · ${res.deployResult?.totalFiles ?? 0} 个静态文件${bindInfo}`,
+            color: res.domainBinding?.status === 'warning' ? 'warning' : 'success',
+            icon: 'i-lucide-rocket',
+          })
+        }
+        else {
+          toast.add({
+            title: `已触发 ${res.domain} 构建发布`,
+            description: `静态跳转 ${res.summary.staticRedirects} 条 · 动态 ${res.summary.dynamicRedirects} 条 · 卡片 ${res.summary.enabledCards} 个`,
+            color: 'success',
+            icon: 'i-lucide-rocket',
+          })
+        }
       }
 
       await refreshDomains()
@@ -249,7 +255,7 @@ export function useAdminState() {
     }
     catch (err) {
       toast.add({
-        title: '发布失败',
+        title: `${targetDomain} 发布失败`,
         description: extractErrorMessage(err),
         color: 'error',
         icon: 'i-lucide-alert-circle',
@@ -262,6 +268,36 @@ export function useAdminState() {
     }
   }
 
+  async function publishActiveDomain() {
+    if (!activeDomain.value) return null
+    return publishDomain(activeDomain.value)
+  }
+
+  async function publishAllUnpublishedDomains() {
+    const targets = unpublishedDomains.value.filter(d => canPublishDomain(d))
+    if (targets.length === 0) return []
+    if (targets.length === 1) {
+      const single = await publishDomain(targets[0]!.domain)
+      return single ? [single] : []
+    }
+
+    const succeeded: string[] = []
+    for (const item of targets) {
+      const res = await publishDomain(item.domain, { silentSuccessToast: true })
+      if (res) succeeded.push(item.domain)
+    }
+
+    if (succeeded.length > 0) {
+      toast.add({
+        title: `已推送部署 ${succeeded.length}/${targets.length} 个域名`,
+        description: succeeded.join('、'),
+        color: succeeded.length === targets.length ? 'success' : 'warning',
+        icon: 'i-lucide-rocket',
+      })
+    }
+    return succeeded
+  }
+
   return {
     user,
     siteDomain,
@@ -270,6 +306,7 @@ export function useAdminState() {
     authConfigStatus,
     systemDefaults,
     domains,
+    unpublishedDomains,
     activeDomain,
     activeDomainItem,
     canPublishActiveDomain,
@@ -284,6 +321,8 @@ export function useAdminState() {
     refreshAuthSession,
     bootstrap,
     lockDetectedZeroTrust,
+    publishDomain,
     publishActiveDomain,
+    publishAllUnpublishedDomains,
   }
 }

@@ -13,6 +13,7 @@ import {
   createDefaultDomainAnalytics,
   listEnabledAnalyticsProviders,
   resolveDomainAnalytics,
+  sendPostHogTestEvent,
   type AnalyticsProviderId,
 } from '~~/shared/utils/analytics'
 import { extractErrorMessage, type EnrichedDomainItem } from '~/composables/useAdminState'
@@ -39,6 +40,7 @@ const editingDomain = ref<string | null>(null)
 const saving = ref(false)
 const deletingDomain = ref<string | null>(null)
 const clearExistingHook = ref(false)
+const testingPosthog = ref(false)
 const cfAccounts = ref<Array<{ id: string, name: string }>>([])
 const loadingCfAccounts = ref(false)
 
@@ -121,6 +123,26 @@ const POSTHOG_CLOUD_PRESETS = [
 
 function setPosthogHost(host: string) {
   formState.analytics.posthog.apiHost = host
+}
+
+async function testPosthogConnection() {
+  testingPosthog.value = true
+  try {
+    const res = await sendPostHogTestEvent(
+      formState.analytics.posthog.apiKey,
+      formState.analytics.posthog.apiHost,
+      formState.domain || undefined,
+    )
+    toast.add({
+      title: res.ok ? 'PostHog 测试事件已发送' : (res.blockedLikely ? '请求可能被拦截器屏蔽' : 'PostHog 测试失败'),
+      description: res.message,
+      color: res.ok ? 'success' : 'warning',
+      duration: 6500,
+    })
+  }
+  finally {
+    testingPosthog.value = false
+  }
 }
 
 function getDomainAnalyticsProviders(item: EnrichedDomainItem) {
@@ -244,11 +266,27 @@ async function onSubmit(event: FormSubmitEvent<FormSchema>) {
     await refreshDomains()
     selectDomain(res.domain.domain)
     modalOpen.value = false
+    const updatedItem = domains.value.find(d => d.domain === res.domain.domain)
+    const canDeployNow = updatedItem ? canPublishDomain(updatedItem) : canPublishDomain(res.domain)
     toast.add({
-      title: editingDomain.value ? '域名配置已更新' : '已添加新域名',
-      description: res.domain.domain,
+      title: editingDomain.value ? '域名配置已保存到 D1（待部署上线）' : '已添加新域名（待首次部署）',
+      description: canDeployNow
+        ? `${res.domain.domain} 存在未发布变更，请点击「立即一键部署」推送到 Cloudflare 边缘生效。`
+        : `${res.domain.domain} 已保存；请先配置一键部署 Token 或 Deploy Hook 后推送上线。`,
       color: 'success',
       icon: 'i-lucide-check-circle',
+      duration: 7000,
+      actions: canDeployNow
+        ? [{
+            label: hasDirectDeploy.value ? '立即一键部署' : '立即触发发布',
+            icon: 'i-lucide-rocket',
+            color: 'primary',
+            variant: 'solid',
+            onClick: () => {
+              void handleTriggerPublish(res.domain.domain)
+            },
+          }]
+        : undefined,
     })
   }
   catch (err) {
@@ -468,10 +506,10 @@ async function handleTriggerPublish(domain: string) {
               </span>
 
               <UButton
-                :label="hasDirectDeploy ? '一键部署' : '触发发布'"
+                :label="item.hasUnpublishedChanges ? (hasDirectDeploy ? '立即一键部署' : '立即发布变更') : (hasDirectDeploy ? '一键部署' : '触发发布')"
                 icon="i-lucide-rocket"
                 color="primary"
-                variant="soft"
+                :variant="item.hasUnpublishedChanges ? 'solid' : 'soft'"
                 size="xs"
                 :loading="publishing && activeDomain === item.domain"
                 :disabled="!canPublishDomain(item)"
@@ -788,7 +826,7 @@ async function handleTriggerPublish(domain: string) {
               <div class="space-y-3 rounded-lg border border-muted bg-elevated/60 p-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="text-xs font-medium text-highlighted">PostHog（零 SDK 极速 Beacon · /i/v0/e/）</span>
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
                     <UButton
                       v-for="preset in POSTHOG_CLOUD_PRESETS"
                       :key="preset.host"
@@ -798,6 +836,17 @@ async function handleTriggerPublish(domain: string) {
                       :color="formState.analytics.posthog.apiHost.trim().replace(/\/+$/, '') === preset.host ? 'primary' : 'neutral'"
                       :variant="formState.analytics.posthog.apiHost.trim().replace(/\/+$/, '') === preset.host ? 'soft' : 'outline'"
                       @click="setPosthogHost(preset.host)"
+                    />
+                    <UButton
+                      type="button"
+                      size="xs"
+                      color="neutral"
+                      variant="soft"
+                      icon="i-lucide-activity"
+                      label="测试连通"
+                      :loading="testingPosthog"
+                      :disabled="!formState.analytics.posthog.apiKey.trim()"
+                      @click="testPosthogConnection"
                     />
                   </div>
                 </div>
@@ -817,6 +866,9 @@ async function handleTriggerPublish(domain: string) {
                     />
                   </UFormField>
                 </div>
+                <p class="text-[11px] leading-relaxed text-muted">
+                  已内置标准 UUIDv7 <code class="font-mono">$session_id</code> / <code class="font-mono">$pageleave</code> 与设备来源属性，完整兼容 PostHog Web Analytics。请确保 US / EU 区域与控制台一致；浏览器广告拦截器可能会拦截 <code class="font-mono">posthog.com</code>（可填自建反代地址）；短链需勾选「浏览器统计」且保存后点击「一键部署」生效。
+                </p>
               </div>
 
               <!-- 3. Umami -->

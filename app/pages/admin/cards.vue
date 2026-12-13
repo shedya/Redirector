@@ -55,6 +55,7 @@ const toast = useToast()
 const {
   activeDomain,
   activeDomainItem,
+  hasDirectDeploy,
   canPublishActiveDomain,
   publishing,
   refreshDomains,
@@ -1036,10 +1037,22 @@ async function saveCard() {
     await refreshDomains()
     await loadCards(res.card.slug, { preserveHistory: true })
     toast.add({
-      title: `卡片 "/${res.card.slug}" 已保存到 D1`,
-      description: '预览效果与构建预渲染一致，记得点击「发布上线」同步到边缘节点。',
+      title: `卡片 "/${res.card.slug}" 已保存到 D1（待推送部署）`,
+      description: '预览效果与构建预渲染一致，点击「立即一键部署」即可同步到边缘节点。',
       color: 'success',
       icon: 'i-lucide-check-circle',
+      duration: 6500,
+      actions: canPublishActiveDomain.value
+        ? [{
+            label: hasDirectDeploy.value ? '立即一键部署' : '立即发布上线',
+            icon: 'i-lucide-rocket',
+            color: 'primary',
+            variant: 'solid',
+            onClick: () => {
+              void publishActiveDomain()
+            },
+          }]
+        : undefined,
     })
   }
   catch (err) {
@@ -2456,7 +2469,7 @@ async function deleteCurrentCard() {
                 <div class="space-y-3 rounded-xl border border-muted bg-default p-4">
                   <UCheckbox
                     v-model="draft.analytics.enableWebAnalytics"
-                    label="注入 Cloudflare Web Analytics 统计脚本（需在「域名管理」填写 Token）"
+                    label="启用页面统计（Cloudflare / PostHog / Umami / Plausible / GA4 / Custom Beacon）"
                   />
                   <UCheckbox
                     v-model="draft.seo.noindex"

@@ -25,6 +25,7 @@ const toast = useToast()
 const {
   activeDomain,
   activeDomainItem,
+  hasDirectDeploy,
   canPublishActiveDomain,
   publishing,
   refreshDomains,
@@ -409,12 +410,24 @@ async function persistRoutesToD1(signal?: AbortSignal) {
     await refreshDomains()
 
     toast.add({
-      title: '短链配置已保存到 D1',
+      title: '短链配置已保存到 D1（待推送部署）',
       description: res.warnings.length > 0
-        ? `已保存（提示：${res.warnings[0]}）。批量改完后点击「发布上线」生效。`
-        : '修改已存入草稿，完成所有调整后点击「发布上线」触发构建。',
+        ? `已保存（提示：${res.warnings[0]}）。需推送部署后才会在线上生效。`
+        : '修改已存入 D1，点击「立即一键部署」或完成全部调整后在顶部一键推送上线。',
       color: 'success',
       icon: 'i-lucide-save',
+      duration: 6500,
+      actions: canPublishActiveDomain.value
+        ? [{
+            label: hasDirectDeploy.value ? '立即一键部署' : '立即发布上线',
+            icon: 'i-lucide-rocket',
+            color: 'primary',
+            variant: 'solid',
+            onClick: () => {
+              void publishActiveDomain()
+            },
+          }]
+        : undefined,
     })
     return res
   }

@@ -3,6 +3,7 @@ import type { BuildSnapshot } from '~~/shared/schemas/domain'
 import {
   buildAnalyticsHeadScripts,
   resolveDomainAnalytics,
+  sendClientAnalyticsBeacon,
 } from '~~/shared/utils/analytics'
 
 const runtimeConfig = useRuntimeConfig()
@@ -48,6 +49,46 @@ const homeAnalyticsEnabled = computed(() => {
 
 const resolvedDomain = computed(() => {
   return snapshot.value?.domain || runtimeConfig.public.siteDomain || ''
+})
+
+let pageEnteredAt = 0
+let leaveSent = false
+
+function sendLandingLeave() {
+  if (!import.meta.client || leaveSent || !homeAnalyticsEnabled.value || homeCard.value) return
+  if (homeMode.value === 'blank' && !runtimeConfig.public.enableAdmin) return
+  leaveSent = true
+  sendClientAnalyticsBeacon(resolvedAnalytics.value, {
+    event: 'pageleave',
+    domain: resolvedDomain.value || window.location.hostname,
+    path: window.location.pathname || '/',
+    durationSeconds: pageEnteredAt ? (Date.now() - pageEnteredAt) / 1000 : 0,
+  })
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState === 'hidden') {
+    sendLandingLeave()
+  }
+}
+
+onMounted(() => {
+  if (!import.meta.client || !homeAnalyticsEnabled.value || homeCard.value) return
+  if (homeMode.value === 'blank' && !runtimeConfig.public.enableAdmin) return
+  pageEnteredAt = Date.now()
+  sendClientAnalyticsBeacon(resolvedAnalytics.value, {
+    event: 'landing_view',
+    domain: resolvedDomain.value || window.location.hostname,
+    path: window.location.pathname || '/',
+  })
+  window.addEventListener('pagehide', sendLandingLeave)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+})
+
+onBeforeUnmount(() => {
+  if (!import.meta.client) return
+  window.removeEventListener('pagehide', sendLandingLeave)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 
 useHead(() => {

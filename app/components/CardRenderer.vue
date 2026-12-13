@@ -486,6 +486,27 @@ function resolveAnalyticsPath(): string {
   return `/${props.card.slug}`
 }
 
+let cardPageEnteredAt = 0
+let cardLeaveSent = false
+
+function sendCardLeave() {
+  if (cardLeaveSent || !canSendClientAnalytics() || !props.analytics) return
+  cardLeaveSent = true
+  sendClientAnalyticsBeacon(props.analytics, {
+    event: 'pageleave',
+    domain: resolveAnalyticsDomain(),
+    path: resolveAnalyticsPath(),
+    cardSlug: props.card.slug,
+    durationSeconds: cardPageEnteredAt ? (Date.now() - cardPageEnteredAt) / 1000 : 0,
+  })
+}
+
+function handleCardVisibilityChange() {
+  if (document.visibilityState === 'hidden') {
+    sendCardLeave()
+  }
+}
+
 onMounted(() => {
   if (import.meta.client && !props.preview && !props.forcedLocale) {
     try {
@@ -506,11 +527,21 @@ onMounted(() => {
   }
 
   if (!canSendClientAnalytics() || !props.analytics) return
+  cardPageEnteredAt = Date.now()
   sendClientAnalyticsBeacon(props.analytics, {
     event: 'card_view',
     domain: resolveAnalyticsDomain(),
     path: resolveAnalyticsPath(),
+    cardSlug: props.card.slug,
   })
+  window.addEventListener('pagehide', sendCardLeave)
+  document.addEventListener('visibilitychange', handleCardVisibilityChange)
+})
+
+onBeforeUnmount(() => {
+  if (!import.meta.client) return
+  window.removeEventListener('pagehide', sendCardLeave)
+  document.removeEventListener('visibilitychange', handleCardVisibilityChange)
 })
 
 function trackClick(url: string, title: string) {
@@ -519,6 +550,7 @@ function trackClick(url: string, title: string) {
     event: 'card_link_click',
     domain: resolveAnalyticsDomain(),
     path: resolveAnalyticsPath(),
+    cardSlug: props.card.slug,
     targetUrl: url,
     linkTitle: title,
   })

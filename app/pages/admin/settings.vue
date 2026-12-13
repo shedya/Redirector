@@ -11,6 +11,7 @@ import {
   createDefaultDomainAnalytics,
   listEnabledAnalyticsProviders,
   resolveDomainAnalytics,
+  sendPostHogTestEvent,
   type AnalyticsProviderId,
 } from '~~/shared/utils/analytics'
 import { extractErrorMessage } from '~/composables/useAdminState'
@@ -22,8 +23,13 @@ useHead({ title: computed(() => `${t('settings.title')} · Redirector`) })
 const toast = useToast()
 const {
   domains,
+  unpublishedDomains,
   activeDomain,
+  hasDirectDeploy,
+  canPublishDomain,
   refreshAuthSession,
+  refreshDomains,
+  publishAllUnpublishedDomains,
 } = useAdminState()
 
 interface EffectiveAuthInfo {
@@ -45,6 +51,7 @@ interface SettingsResponse {
 
 const loading = ref(false)
 const saving = ref(false)
+const testingPosthog = ref(false)
 const updatedAt = ref<string | null>(null)
 const updatedBy = ref<string | null>(null)
 const effectiveAuth = ref<EffectiveAuthInfo | null>(null)
@@ -210,6 +217,26 @@ function setPosthogHost(host: string) {
   formState.defaultAnalytics.posthog.apiHost = host
 }
 
+async function testPosthogConnection() {
+  testingPosthog.value = true
+  try {
+    const res = await sendPostHogTestEvent(
+      formState.defaultAnalytics.posthog.apiKey,
+      formState.defaultAnalytics.posthog.apiHost,
+      activeDomain.value || undefined,
+    )
+    toast.add({
+      title: res.ok ? 'PostHog 测试事件已发送' : (res.blockedLikely ? '请求可能被拦截器屏蔽' : 'PostHog 测试失败'),
+      description: res.message,
+      color: res.ok ? 'success' : 'warning',
+      duration: 6500,
+    })
+  }
+  finally {
+    testingPosthog.value = false
+  }
+}
+
 function applyDetectedZeroTrust() {
   const detected = effectiveAuth.value?.detectedFromSession
   if (!detected) return
@@ -326,14 +353,33 @@ async function onSubmit(event: FormSubmitEvent<FormSchema>) {
       body: payload,
     })
     applySettingsResponse(res)
-    await refreshAuthSession()
+    await Promise.all([refreshAuthSession(), refreshDomains()])
+    const publishablePending = unpublishedDomains.value.filter(d => canPublishDomain(d))
     toast.add({
-      title: '系统设置已保存到 D1',
-      description: res.effectiveAuth.source === 'env'
-        ? '已保存（当前 Zero Trust 由环境变量优先覆盖）'
-        : '配置已实时生效，无需修改环境变量或重新部署后台。',
+      title: publishablePending.length > 0
+        ? `系统设置已保存（${publishablePending.length} 个域名待部署）`
+        : '系统设置已保存到 D1',
+      description: publishablePending.length > 0
+        ? '全局统计或默认策略变更需推送部署到对应域名后才会在线上生效。'
+        : (res.effectiveAuth.source === 'env'
+            ? '已保存（当前 Zero Trust 由环境变量优先覆盖）。'
+            : '后台配置已实时生效。'),
       color: 'success',
       icon: 'i-lucide-check-circle',
+      duration: publishablePending.length > 0 ? 7000 : 4000,
+      actions: publishablePending.length > 0
+        ? [{
+            label: publishablePending.length > 1
+              ? `一键部署全部 (${publishablePending.length})`
+              : (hasDirectDeploy.value ? `立即一键部署 ${publishablePending[0]!.domain}` : '立即触发发布'),
+            icon: 'i-lucide-rocket',
+            color: 'primary',
+            variant: 'solid',
+            onClick: () => {
+              void publishAllUnpublishedDomains()
+            },
+          }]
+        : undefined,
     })
   }
   catch (err) {
@@ -700,16 +746,27 @@ onMounted(() => {
               <div class="space-y-2.5 rounded-xl border border-muted bg-default p-3.5 md:col-span-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="text-xs font-medium text-highlighted">PostHog（零 SDK 直连 /i/v0/e/ 匿名 Beacon）</span>
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
                     <UButton
                       v-for="preset in POSTHOG_CLOUD_PRESETS"
                       :key="preset.host"
                       type="button"
                       size="xs"
                       :label="preset.label"
-                      :color="formState.defaultAnalytics.posthog.apiHost === preset.host ? 'primary' : 'neutral'"
-                      :variant="formState.defaultAnalytics.posthog.apiHost === preset.host ? 'soft' : 'outline'"
+                      :color="formState.defaultAnalytics.posthog.apiHost.trim().replace(/\/+$/, '') === preset.host ? 'primary' : 'neutral'"
+                      :variant="formState.defaultAnalytics.posthog.apiHost.trim().replace(/\/+$/, '') === preset.host ? 'soft' : 'outline'"
                       @click="setPosthogHost(preset.host)"
+                    />
+                    <UButton
+                      type="button"
+                      size="xs"
+                      color="neutral"
+                      variant="soft"
+                      icon="i-lucide-activity"
+                      label="测试连通"
+                      :loading="testingPosthog"
+                      :disabled="!formState.defaultAnalytics.posthog.apiKey.trim()"
+                      @click="testPosthogConnection"
                     />
                   </div>
                 </div>
@@ -729,6 +786,9 @@ onMounted(() => {
                     />
                   </UFormField>
                 </div>
+                <p class="text-[11px] leading-relaxed text-muted">
+                  已内置标准 UUIDv7 <code class="font-mono">$session_id</code> / <code class="font-mono">$pageleave</code> 与设备来源属性，完整兼容 PostHog Web Analytics。请确保 US / EU 区域与控制台一致；广告拦截器可能拦截 <code class="font-mono">posthog.com</code>（可填自建反代地址）；保存后需重新点击对应域名的「一键部署」生效。
+                </p>
               </div>
 
               <!-- Umami -->

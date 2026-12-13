@@ -420,4 +420,46 @@ describe('D1ConfigStore (real SQLite)', () => {
     expect(reloaded.defaultAnalytics.posthog.apiKey).toBe('phc_global_123')
     expect(reloaded.d1DatabaseName).toBe('custom-redirector-db')
   })
+
+  it('bumps domain revision when global defaultAnalytics change and keeps it unchanged for non-publish settings', async () => {
+    const store = new D1ConfigStore(new NodeSqliteD1Adapter())
+
+    await store.upsertDomain({
+      domain: 'ph.example.com',
+      displayName: 'PostHog Test',
+    }, 'admin@example.com')
+
+    const initialMeta = await store.getMeta('ph.example.com')
+    await store.recordPublishResult('ph.example.com', {
+      status: 'triggered',
+      message: 'ok',
+      publishedRevision: initialMeta.revision,
+      actor: 'admin@example.com',
+    })
+    const publishedMeta = await store.getMeta('ph.example.com')
+    expect(publishedMeta.revision).toBe(publishedMeta.lastPublishedRevision)
+
+    // Saving non-publish setting (mcpEnabled) should NOT bump domain revision
+    await store.saveSystemSettings({
+      mcpEnabled: false,
+    }, 'admin@example.com')
+    const afterMcpMeta = await store.getMeta('ph.example.com')
+    expect(afterMcpMeta.revision).toBe(publishedMeta.revision)
+
+    // Updating global defaultAnalytics MUST bump domain revision so user knows to redeploy
+    await store.saveSystemSettings({
+      mcpEnabled: false,
+      defaultAnalytics: {
+        cloudflare: { token: '' },
+        posthog: { apiKey: 'phc_global_dirty_1', apiHost: 'https://us.i.posthog.com' },
+        umami: { websiteId: '', scriptUrl: 'https://cloud.umami.is/script.js' },
+        plausible: { domain: '', scriptUrl: 'https://plausible.io/js/script.js' },
+        ga4: { measurementId: '' },
+        customBeacon: { endpointUrl: '' },
+      },
+    }, 'admin@example.com')
+
+    const afterAnalyticsMeta = await store.getMeta('ph.example.com')
+    expect(afterAnalyticsMeta.revision).toBeGreaterThan(publishedMeta.lastPublishedRevision)
+  })
 })

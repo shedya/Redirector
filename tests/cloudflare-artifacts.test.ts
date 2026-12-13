@@ -7,12 +7,16 @@ import {
   normalizeDomain,
   normalizeRouteSource,
 } from '../shared/schemas/common'
+import { cardConfigSchema } from '../shared/schemas/card'
 import { domainAnalyticsSchema, type DomainAnalytics } from '../shared/schemas/domain'
 import type { RedirectRule } from '../shared/schemas/route'
 import {
   buildAnalyticsHeadScripts,
   createDefaultDomainAnalytics,
+  generateUuidV7,
   hasAnyAnalyticsProvider,
+  isCustomPostHogHost,
+  isValidUuidV7,
   listEnabledAnalyticsProviders,
   mergeDomainAnalytics,
   resolveDomainAnalytics,
@@ -29,6 +33,10 @@ import {
   generateRandomSlug,
   RANDOM_SLUG_ALPHABET,
 } from '../shared/utils/random-slug'
+import {
+  renderStaticCardHtml,
+  renderStaticLandingHtml,
+} from '../shared/utils/static-site-renderer'
 import { queryD1Rest, resolveD1RestCredentials } from '../scripts/sync-d1'
 
 function makeRule(partial: Partial<RedirectRule> & Pick<RedirectRule, 'source' | 'target'>): RedirectRule {
@@ -486,18 +494,33 @@ describe('multi-provider analytics schema, helpers & tracking HTML', () => {
     }
   })
 
-  it('dispatches client PostHog & Custom Beacon events via sendBeacon and falls back to keepalive fetch', async () => {
-    const storageMap = new Map<string, string>()
-    const sentBeacons: Array<{ url: string, body: string }> = []
+  it('generates RFC 9562 UUIDv7 values with embedded Unix ms timestamps and detects custom PostHog hosts', () => {
+    const fixedTs = 0x019a0ccb408c
+    const u1 = generateUuidV7(fixedTs)
+    const u2 = generateUuidV7(fixedTs + 500)
+    expect(isValidUuidV7(u1)).toBe(true)
+    expect(isValidUuidV7(u2)).toBe(true)
+    expect(u1.slice(0, 13)).toBe('019a0ccb-408c')
+    expect(u1.charAt(14)).toBe('7')
+    expect(['8', '9', 'a', 'b']).toContain(u1.charAt(19))
+    const parsedTs = Number.parseInt(u1.slice(0, 8) + u1.slice(9, 13), 16)
+    expect(parsedTs).toBe(fixedTs)
+    expect(u1).not.toBe(u2)
+
+    expect(isCustomPostHogHost('https://us.i.posthog.com')).toBe(false)
+    expect(isCustomPostHogHost('https://eu.i.posthog.com/')).toBe(false)
+    expect(isCustomPostHogHost('https://analytics.my-site.com')).toBe(true)
+  })
+
+  it('dispatches PostHog Web Analytics events with UUIDv7 $session_id/$window_id, UA/UTM props, $pageleave, and Custom Beacon', async () => {
+    const localMap = new Map<string, string>()
+    const sessionMap = new Map<string, string>()
+    const sentBeacons: Array<{ url: string, data: unknown }> = []
     const fetchCalls: Array<{ url: string, init: Record<string, unknown> }> = []
 
     const originalWindow = (globalThis as Record<string, unknown>).window
     const mockSendBeacon = vi.fn((url: string, data: unknown) => {
-      if (data instanceof Blob) {
-        sentBeacons.push({ url, body: '__BLOB__' })
-        return true
-      }
-      sentBeacons.push({ url, body: String(data) })
+      sentBeacons.push({ url, data })
       return true
     })
 
@@ -508,14 +531,31 @@ describe('multi-provider analytics schema, helpers & tracking HTML', () => {
 
     try {
       ;(globalThis as Record<string, unknown>).window = {
-        location: { href: 'https://go.example.com/links', host: 'go.example.com', pathname: '/links' },
-        document: { referrer: 'https://news.ycombinator.com/' },
-        sessionStorage: {
-          getItem: (k: string) => storageMap.get(k) ?? null,
-          setItem: (k: string, v: string) => { storageMap.set(k, v) },
+        location: {
+          href: 'https://go.example.com/links?utm_source=spotify&utm_campaign=launch',
+          host: 'go.example.com',
+          pathname: '/links',
+          search: '?utm_source=spotify&utm_campaign=launch',
         },
-        crypto: { randomUUID: () => 'anon-uuid-001' },
-        navigator: { sendBeacon: mockSendBeacon },
+        document: {
+          referrer: 'https://news.ycombinator.com/item?id=1',
+          title: 'My Links',
+        },
+        screen: { width: 1440, height: 900 },
+        innerWidth: 1280,
+        innerHeight: 720,
+        localStorage: {
+          getItem: (k: string) => localMap.get(k) ?? null,
+          setItem: (k: string, v: string) => { localMap.set(k, v) },
+        },
+        sessionStorage: {
+          getItem: (k: string) => sessionMap.get(k) ?? null,
+          setItem: (k: string, v: string) => { sessionMap.set(k, v) },
+        },
+        navigator: {
+          userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          sendBeacon: mockSendBeacon,
+        },
         fetch: mockFetch,
       }
 
@@ -524,40 +564,80 @@ describe('multi-provider analytics schema, helpers & tracking HTML', () => {
         event: 'card_view',
         domain: 'go.example.com',
         path: '/links',
+        cardSlug: 'links',
       })
 
-      expect(mockSendBeacon).toHaveBeenCalledTimes(2)
-      expect(sentBeacons[0]?.url).toBe('https://eu.i.posthog.com/i/v0/e/')
-      expect(sentBeacons[1]?.url).toBe('https://collector.example.com/ingest')
-      expect(storageMap.get('__redirector_anon_id')).toBe('anon-uuid-001')
+      // PostHog uses CORS-simple keepalive fetch (credentials: 'omit'); Custom Beacon uses sendBeacon
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(mockSendBeacon).toHaveBeenCalledTimes(1)
+      expect(fetchCalls[0]?.url).toBe('https://eu.i.posthog.com/i/v0/e/')
+      expect(fetchCalls[0]?.init.keepalive).toBe(true)
+      expect(fetchCalls[0]?.init.credentials).toBe('omit')
+      expect(sentBeacons[0]?.url).toBe('https://collector.example.com/ingest')
 
-      // Inspect exact PostHog Blob payload
-      const phBlob = mockSendBeacon.mock.calls[0]?.[1] as Blob
-      const phPayload = JSON.parse(await phBlob.text())
+      const phPayload = JSON.parse(String(fetchCalls[0]?.init.body))
       expect(phPayload.api_key).toBe('phc_demo_123')
       expect(phPayload.event).toBe('$pageview')
-      expect(phPayload.distinct_id).toBe('anon-uuid-001')
-      expect(phPayload.properties.$process_person_profile).toBe(false)
-      expect(phPayload.properties.$current_url).toBe('https://go.example.com/links')
+      expect(isValidUuidV7(phPayload.distinct_id)).toBe(true)
+      expect(isValidUuidV7(phPayload.uuid)).toBe(true)
+      expect(isValidUuidV7(phPayload.properties.$session_id)).toBe(true)
+      expect(isValidUuidV7(phPayload.properties.$window_id)).toBe(true)
+      expect(localMap.get('__redirector_anon_id')).toBe(phPayload.distinct_id)
 
-      // When sendBeacon returns false, fall back to fetch(..., { keepalive: true })
-      mockSendBeacon.mockReturnValue(false)
+      // UUIDv7 session timestamp MUST be <= event timestamp (PostHog Sessions requirement)
+      const sidTs = Number.parseInt(
+        phPayload.properties.$session_id.slice(0, 8) + phPayload.properties.$session_id.slice(9, 13),
+        16,
+      )
+      expect(sidTs).toBeLessThanOrEqual(Date.parse(phPayload.timestamp))
+
+      expect(phPayload.properties.$process_person_profile).toBe(false)
+      expect(phPayload.properties.$lib).toBe('web')
+      expect(phPayload.properties.$referring_domain).toBe('news.ycombinator.com')
+      expect(phPayload.properties.$browser).toBe('Chrome')
+      expect(phPayload.properties.$os).toBe('Mac OS X')
+      expect(phPayload.properties.$device_type).toBe('Desktop')
+      expect(phPayload.properties.utm_source).toBe('spotify')
+      expect(phPayload.properties.utm_campaign).toBe('launch')
+      expect(phPayload.properties.$screen_width).toBe(1440)
+      expect(phPayload.properties.$viewport_width).toBe(1280)
+      expect(phPayload.properties.title).toBe('My Links')
+      expect(phPayload.properties.card_slug).toBe('links')
+
+      // Subsequent click event reuses the exact same distinct_id, $session_id, and $window_id
       sendClientAnalyticsBeacon(analytics, {
         event: 'card_link_click',
         domain: 'go.example.com',
         path: '/links',
+        cardSlug: 'links',
         targetUrl: 'https://github.com/shedya/Redirector',
         linkTitle: 'GitHub',
       })
 
       expect(mockFetch).toHaveBeenCalledTimes(2)
-      expect(fetchCalls[0]?.url).toBe('https://eu.i.posthog.com/i/v0/e/')
-      expect(fetchCalls[0]?.init.keepalive).toBe(true)
-      const clickPayload = JSON.parse(String(fetchCalls[0]?.init.body))
+      const clickPayload = JSON.parse(String(fetchCalls[1]?.init.body))
       expect(clickPayload.event).toBe('card_link_click')
+      expect(clickPayload.distinct_id).toBe(phPayload.distinct_id)
+      expect(clickPayload.properties.$session_id).toBe(phPayload.properties.$session_id)
+      expect(clickPayload.properties.$window_id).toBe(phPayload.properties.$window_id)
       expect(clickPayload.properties.target_url).toBe('https://github.com/shedya/Redirector')
-      expect(clickPayload.properties.link_title).toBe('GitHub')
-      expect(clickPayload.properties.$process_person_profile).toBe(false)
+
+      // $pageleave dispatches via sendBeacon with $prev_pageview_duration and does not trigger customBeacon
+      sendClientAnalyticsBeacon(analytics, {
+        event: 'pageleave',
+        domain: 'go.example.com',
+        path: '/links',
+        cardSlug: 'links',
+        durationSeconds: 12.34,
+      })
+
+      expect(mockSendBeacon).toHaveBeenCalledTimes(3)
+      const leaveBlob = sentBeacons[2]?.data as Blob
+      const leavePayload = JSON.parse(await leaveBlob.text())
+      expect(sentBeacons[2]?.url).toBe('https://eu.i.posthog.com/i/v0/e/')
+      expect(leavePayload.event).toBe('$pageleave')
+      expect(leavePayload.properties.$session_id).toBe(phPayload.properties.$session_id)
+      expect(leavePayload.properties.$prev_pageview_duration).toBe(12.3)
     }
     finally {
       if (originalWindow === undefined) {
@@ -567,6 +647,174 @@ describe('multi-provider analytics schema, helpers & tracking HTML', () => {
         ;(globalThis as Record<string, unknown>).window = originalWindow
       }
     }
+  })
+
+  it('executes inline PostHog scripts in static card, landing, and tracked redirect HTML and emits Web Analytics-compliant payloads', async () => {
+    const customProxyAnalytics = resolveDomainAnalytics({
+      posthog: { apiKey: 'phc_runtime_test', apiHost: 'https://ph.custom-proxy.example' },
+    })
+
+    const card = cardConfigSchema.parse({
+      slug: 'TESTCARD',
+      title: 'Runtime Analytics Card',
+      analytics: { enableWebAnalytics: true },
+      links: [{ id: 'l1', title: 'Spotify', url: 'https://open.spotify.com/track/1' }],
+      createdAt: '2026-12-13T00:00:00.000Z',
+      updatedAt: '2026-12-13T00:00:00.000Z',
+    })
+
+    const cardHtml = renderStaticCardHtml(card, {
+      domain: 'vaulta.example.com',
+      analytics: customProxyAnalytics,
+    })
+    const landingHtml = renderStaticLandingHtml(
+      {
+        domain: 'vaulta.example.com',
+        displayName: 'Vaulta Hub',
+        analytics: customProxyAnalytics,
+        webAnalyticsToken: '',
+      },
+      [card],
+    )
+    const redirectHtml = generateTrackingRedirectHtml({
+      source: '/go',
+      target: 'https://example.org/dest',
+      domain: 'vaulta.example.com',
+      analytics: customProxyAnalytics,
+    })
+
+    const runHtmlScript = async (html: string, pathname: string) => {
+      const scripts = extractInlineScripts(html)
+      expect(scripts.length).toBeGreaterThanOrEqual(1)
+      const fetched: Array<{ url: string, body: Record<string, unknown> }> = []
+      const beaconed: Array<{ url: string, body: Record<string, unknown> }> = []
+      const winListeners: Record<string, Array<() => void>> = {}
+      const localMap = new Map<string, string>()
+      const sessionMap = new Map<string, string>()
+
+      const mockLocation = {
+        href: `https://vaulta.example.com${pathname}?utm_source=ig`,
+        host: 'vaulta.example.com',
+        pathname,
+        search: '?utm_source=ig',
+        replace: vi.fn(),
+      }
+      const mockDocument = {
+        referrer: 'https://t.co/xyz',
+        title: 'Test Page Title',
+        visibilityState: 'visible',
+        documentElement: { lang: 'zh-CN' },
+        getElementById: () => null,
+        querySelectorAll: () => [],
+        addEventListener: vi.fn(),
+      }
+      const mockNavigator = {
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        language: 'en-US',
+        languages: ['en-US'],
+        sendBeacon: vi.fn((url: string, data: Blob) => {
+          void data.text().then(t => beaconed.push({ url, body: JSON.parse(t) }))
+          return true
+        }),
+      }
+      const mockFetch = vi.fn(async (url: string, init: { body: string }) => {
+        fetched.push({ url, body: JSON.parse(init.body) })
+        return { ok: true }
+      })
+      const mockWindow: Record<string, unknown> = {
+        location: mockLocation,
+        document: mockDocument,
+        navigator: mockNavigator,
+        screen: { width: 390, height: 844 },
+        innerWidth: 390,
+        innerHeight: 664,
+        crypto: globalThis.crypto,
+        localStorage: {
+          getItem: (k: string) => localMap.get(k) ?? null,
+          setItem: (k: string, v: string) => { localMap.set(k, v) },
+        },
+        sessionStorage: {
+          getItem: (k: string) => sessionMap.get(k) ?? null,
+          setItem: (k: string, v: string) => { sessionMap.set(k, v) },
+        },
+        fetch: mockFetch,
+        addEventListener: (ev: string, fn: () => void) => {
+          winListeners[ev] = winListeners[ev] || []
+          winListeners[ev]!.push(fn)
+        },
+      }
+
+      const fn = new Function(
+        'window',
+        'document',
+        'location',
+        'navigator',
+        'screen',
+        'localStorage',
+        'sessionStorage',
+        'fetch',
+        'crypto',
+        'setTimeout',
+        scripts[scripts.length - 1]!,
+      )
+      fn(
+        mockWindow,
+        mockDocument,
+        mockLocation,
+        mockNavigator,
+        mockWindow.screen,
+        mockWindow.localStorage,
+        mockWindow.sessionStorage,
+        mockFetch,
+        globalThis.crypto,
+        () => 0,
+      )
+
+      // Trigger pagehide if registered
+      for (const cb of winListeners.pagehide ?? []) {
+        cb()
+      }
+      await new Promise(resolve => setTimeout(resolve, 10))
+      return { fetched, beaconed }
+    }
+
+    // 1. Static card HTML
+    const cardRun = await runHtmlScript(cardHtml, '/TESTCARD/')
+    expect(cardRun.fetched).toHaveLength(1)
+    expect(cardRun.fetched[0]?.url).toBe('https://ph.custom-proxy.example/i/v0/e/')
+    const cardProps = cardRun.fetched[0]?.body.properties as Record<string, unknown>
+    expect(cardRun.fetched[0]?.body.event).toBe('$pageview')
+    expect(isValidUuidV7(String(cardProps.$session_id))).toBe(true)
+    expect(isValidUuidV7(String(cardProps.$window_id))).toBe(true)
+    expect(cardProps.$lib).toBe('web')
+    expect(cardProps.$lib_custom_api_host).toBe('https://ph.custom-proxy.example')
+    expect(cardProps.$referring_domain).toBe('t.co')
+    expect(cardProps.$device_type).toBe('Mobile')
+    expect(cardProps.$os).toBe('iOS')
+    expect(cardProps.$browser).toBe('Safari')
+    expect(cardProps.utm_source).toBe('ig')
+    expect(cardProps.card_slug).toBe('TESTCARD')
+    expect(cardRun.beaconed).toHaveLength(1)
+    expect(cardRun.beaconed[0]?.body.event).toBe('$pageleave')
+
+    // 2. Static landing HTML (previously missing PostHog completely!)
+    const landingRun = await runHtmlScript(landingHtml, '/')
+    expect(landingRun.fetched).toHaveLength(1)
+    expect(landingRun.fetched[0]?.body.event).toBe('$pageview')
+    const landingProps = landingRun.fetched[0]?.body.properties as Record<string, unknown>
+    expect(isValidUuidV7(String(landingProps.$session_id))).toBe(true)
+    expect(landingProps.redirector_page).toBe('landing')
+    expect(landingRun.beaconed).toHaveLength(1)
+    expect(landingRun.beaconed[0]?.body.event).toBe('$pageleave')
+
+    // 3. Tracked redirect HTML
+    const redirectRun = await runHtmlScript(redirectHtml, '/go')
+    expect(redirectRun.fetched).toHaveLength(1)
+    expect(redirectRun.fetched[0]?.body.event).toBe('$pageview')
+    const redirProps = redirectRun.fetched[0]?.body.properties as Record<string, unknown>
+    expect(isValidUuidV7(String(redirProps.$session_id))).toBe(true)
+    expect(redirProps.shortlink_source).toBe('/go')
+    expect(redirProps.shortlink_target).toBe('https://example.org/dest')
   })
 })
 

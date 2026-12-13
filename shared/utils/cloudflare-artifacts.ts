@@ -16,6 +16,7 @@ import {
   validateRedirectTarget,
 } from '../schemas/common'
 import {
+  buildInlinePostHogHelpersJs,
   hasAnyAnalyticsProvider,
   isSafeAnalyticsHttpUrl,
   isValidGa4MeasurementId,
@@ -393,21 +394,25 @@ export function generateTrackingRedirectHtml(options: TrackingRedirectHtmlOption
 
   if (hasBeacons) {
     inlineLines.push(
-      'function send(u,p,ct){var b=JSON.stringify(p),ok=false;try{if(navigator.sendBeacon){ok=navigator.sendBeacon(u,new Blob([b],{type:\'text/plain\'}));}}catch(e){}if(!ok&&window.fetch){try{fetch(u,{method:\'POST\',mode:\'cors\',keepalive:true,headers:{\'Content-Type\':ct},body:b}).catch(function(){});}catch(e){}}}',
+      buildInlinePostHogHelpersJs({
+        posthogApiKey: hasPostHog ? resolved.posthog.apiKey : '',
+        posthogApiHost: hasPostHog ? resolved.posthog.apiHost : '',
+        domain: options.domain,
+        fallbackPathname: options.source,
+        sourceTag: 'redirector-redirect-static',
+      }),
     )
   }
 
   if (hasPostHog) {
-    const posthogEndpoint = `${resolved.posthog.apiHost}/i/v0/e/`
     inlineLines.push(
-      'var did=\'\';try{did=sessionStorage.getItem(\'__redirector_anon_id\')||\'\';if(!did){did=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(\'anon_\'+Date.now().toString(36)+\'_\'+Math.random().toString(36).slice(2,10));sessionStorage.setItem(\'__redirector_anon_id\',did);}}catch(e){did=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(\'anon_\'+Date.now().toString(36)+\'_\'+Math.random().toString(36).slice(2,10));}',
-      `send(${safeInlineJson(posthogEndpoint)},{api_key:${safeInlineJson(resolved.posthog.apiKey)},event:'$pageview',distinct_id:did,properties:{distinct_id:did,$process_person_profile:false,$current_url:location.href,$host:location.host||${safeInlineJson(options.domain)},$pathname:location.pathname||${safeInlineJson(options.source)},$referrer:document.referrer||'',$lib:'redirector-beacon',shortlink_source:${safeInlineJson(options.source)},shortlink_target:target}},'text/plain');`,
+      `__rPhSend('$pageview',{shortlink_source:${safeInlineJson(options.source)},shortlink_target:target},false);`,
     )
   }
 
   if (hasCustomBeacon) {
     inlineLines.push(
-      `send(${safeInlineJson(resolved.customBeacon.endpointUrl)},{event:'shortlink_click',domain:${safeInlineJson(options.domain)},source:${safeInlineJson(options.source)},target:target,url:location.href,referrer:document.referrer||'',ts:new Date().toISOString()},'application/json');`,
+      `__rSend(${safeInlineJson(resolved.customBeacon.endpointUrl)},{event:'shortlink_click',domain:${safeInlineJson(options.domain)},source:${safeInlineJson(options.source)},target:target,url:location.href,referrer:document.referrer||'',ts:new Date().toISOString()},'application/json',true);`,
     )
   }
 

@@ -4,7 +4,14 @@ import { validateRedirectTarget } from '../schemas/common'
 import type { DomainAnalytics, DomainConfigRecord, PublicDomainConfig } from '../schemas/domain'
 import type { RedirectRule } from '../schemas/route'
 import type { SystemSettingsRecord } from '../schemas/settings'
-import { hasAnyAnalyticsProvider, isSafeAnalyticsHttpUrl, isValidGa4MeasurementId, mergeDomainAnalytics, resolveDomainAnalytics } from './analytics'
+import {
+  buildInlinePostHogHelpersJs,
+  hasAnyAnalyticsProvider,
+  isSafeAnalyticsHttpUrl,
+  isValidGa4MeasurementId,
+  mergeDomainAnalytics,
+  resolveDomainAnalytics,
+} from './analytics'
 import { findBrandIconMeta, getBrandIconColor } from './brand-icons'
 import { getBrandLogoEntry, renderBrandLogoSvg } from './brand-logos'
 import {
@@ -249,21 +256,34 @@ function buildCardRuntimeScript(params: {
   ]
 
   if (hasPostHog || hasCustomBeacon || hasGa4) {
+    if (hasPostHog || hasCustomBeacon) {
+      lines.push(
+        buildInlinePostHogHelpersJs({
+          posthogApiKey: hasPostHog ? params.analytics.posthog.apiKey : '',
+          posthogApiHost: hasPostHog ? params.analytics.posthog.apiHost : '',
+          domain: params.domain,
+          fallbackPathname: `/${params.slug}`,
+          sourceTag: 'redirector-card-static',
+        }),
+      )
+    }
     lines.push(
-      'function sendBeaconJson(u,p,ct){var b=JSON.stringify(p),ok=false;try{if(navigator.sendBeacon){ok=navigator.sendBeacon(u,new Blob([b],{type:"text/plain"}));}}catch(e){}if(!ok&&window.fetch){try{fetch(u,{method:"POST",mode:"cors",keepalive:true,headers:{"Content-Type":ct},body:b}).catch(function(){});}catch(e){}}}',
-      'function getDid(){try{var d=sessionStorage.getItem("__redirector_anon_id")||"";if(!d){d=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():("anon_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,10));sessionStorage.setItem("__redirector_anon_id",d);}return d;}catch(e){return "anon_"+Date.now().toString(36);}}',
+      'var __rPageStart=Date.now(),__rLeftSent=false;',
       'function track(ev,props){',
       hasPostHog
-        ? `var did=getDid();sendBeaconJson(${safeInlineJson(`${params.analytics.posthog.apiHost}/i/v0/e/`)},{api_key:${safeInlineJson(params.analytics.posthog.apiKey)},event:ev==="card_view"?"$pageview":ev,distinct_id:did,properties:Object.assign({distinct_id:did,$process_person_profile:false,$current_url:location.href,$host:location.host||DOMAIN,$pathname:location.pathname,$referrer:document.referrer||"",$lib:"redirector-card-static",card_slug:SLUG},props||{})},"text/plain");`
+        ? 'if(typeof __rPhSend==="function"){__rPhSend(ev==="card_view"?"$pageview":ev,Object.assign({card_slug:SLUG},props||{}),false);}'
         : '',
       hasCustomBeacon
-        ? `sendBeaconJson(${safeInlineJson(params.analytics.customBeacon.endpointUrl)},Object.assign({event:ev,domain:DOMAIN,cardSlug:SLUG,url:location.href,referrer:document.referrer||"",ts:new Date().toISOString()},props||{}),"application/json");`
+        ? `__rSend(${safeInlineJson(params.analytics.customBeacon.endpointUrl)},Object.assign({event:ev,domain:DOMAIN,cardSlug:SLUG,url:location.href,referrer:document.referrer||"",ts:new Date().toISOString()},props||{}),"application/json",true);`
         : '',
       hasGa4
         ? 'if(typeof window.gtag==="function"){try{window.gtag("event",ev,Object.assign({card_slug:SLUG,transport_type:"beacon"},props||{}));}catch(e){}}'
         : '',
       '}',
       'track("card_view",{});',
+      hasPostHog
+        ? 'function __rSendLeave(){if(__rLeftSent)return;__rLeftSent=true;var dur=Math.max(0,Math.round((Date.now()-__rPageStart)/100)/10);__rPhSend("$pageleave",{card_slug:SLUG,$prev_pageview_duration:dur},true);}window.addEventListener("pagehide",__rSendLeave);document.addEventListener("visibilitychange",function(){if(document.visibilityState==="hidden")__rSendLeave();});'
+        : '',
     )
   }
   else {
@@ -1165,6 +1185,32 @@ export function renderStaticLandingHtml(
     ? buildAnalyticsHeadHtml(resolvedAnalytics, domainConfig.domain)
     : ''
 
+  const hasPostHog = Boolean(resolvedAnalytics.posthog.apiKey && isSafeAnalyticsHttpUrl(resolvedAnalytics.posthog.apiHost))
+  const hasCustomBeacon = Boolean(
+    resolvedAnalytics.customBeacon.endpointUrl && isSafeAnalyticsHttpUrl(resolvedAnalytics.customBeacon.endpointUrl),
+  )
+  let landingAnalyticsScript = ''
+  if (hasPostHog || hasCustomBeacon) {
+    const scriptLines = [
+      '(function(){',
+      buildInlinePostHogHelpersJs({
+        posthogApiKey: hasPostHog ? resolvedAnalytics.posthog.apiKey : '',
+        posthogApiHost: hasPostHog ? resolvedAnalytics.posthog.apiHost : '',
+        domain: domainConfig.domain,
+        fallbackPathname: '/',
+        sourceTag: 'redirector-landing-static',
+      }),
+      hasPostHog
+        ? 'var __rPageStart=Date.now(),__rLeftSent=false;__rPhSend("$pageview",{redirector_page:"landing"},false);function __rSendLeave(){if(__rLeftSent)return;__rLeftSent=true;var dur=Math.max(0,Math.round((Date.now()-__rPageStart)/100)/10);__rPhSend("$pageleave",{redirector_page:"landing",$prev_pageview_duration:dur},true);}window.addEventListener("pagehide",__rSendLeave);document.addEventListener("visibilitychange",function(){if(document.visibilityState==="hidden")__rSendLeave();});'
+        : '',
+      hasCustomBeacon
+        ? `__rSend(${safeInlineJson(resolvedAnalytics.customBeacon.endpointUrl)},{event:"landing_view",domain:${safeInlineJson(domainConfig.domain)},path:location.pathname||"/",url:location.href,referrer:document.referrer||"",ts:new Date().toISOString()},"application/json",true);`
+        : '',
+      '})();',
+    ]
+    landingAnalyticsScript = `<script>${scriptLines.filter(Boolean).join('\n')}</script>\n`
+  }
+
   const cardsHtml = enabledCards.length > 0
     ? `<section class="cards"><h2>聚合卡片</h2><div class="grid">${enabledCards.map(card => `
         <a class="item" href="/${escapeHtml(card.slug)}">
@@ -1207,7 +1253,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padd
   <p class="desc">${escapeHtml(description)}</p>
   ${cardsHtml}
 </main>
-</body>
+${landingAnalyticsScript}</body>
 </html>
 `
 }

@@ -5,14 +5,21 @@ const {
   user,
   authConfigStatus,
   domains,
+  unpublishedDomains,
   activeDomain,
   activeDomainItem,
+  hasDirectDeploy,
+  canPublishActiveDomain,
+  canPublishDomain,
   loading,
+  publishing,
   lockingAccess,
   authError,
   selectDomain,
   bootstrap,
   lockDetectedZeroTrust,
+  publishActiveDomain,
+  publishAllUnpublishedDomains,
 } = useAdminState()
 
 const { locale: adminLocale, initAdminLocale, toggleAdminLocale, t } = useAdminI18n()
@@ -30,6 +37,19 @@ const showZeroTrustLockBanner = computed(() => {
     && authConfigStatus.value?.detectedAud
     && !user.value?.bypass,
   )
+})
+
+const publishableUnpublishedCount = computed(() => {
+  return unpublishedDomains.value.filter(d => canPublishDomain(d)).length
+})
+
+const showUnpublishedBanner = computed(() => {
+  return !authError.value && unpublishedDomains.value.length > 0
+})
+
+const otherUnpublishedCount = computed(() => {
+  if (!activeDomainItem.value?.hasUnpublishedChanges) return unpublishedDomains.value.length
+  return Math.max(0, unpublishedDomains.value.length - 1)
 })
 
 const navItems = computed<NavigationMenuItem[][]>(() => [
@@ -57,7 +77,9 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
       label: t('nav.domains'),
       icon: 'i-lucide-globe',
       to: '/admin/domains',
-      badge: String(domains.value.length),
+      badge: unpublishedDomains.value.length > 0
+        ? `${unpublishedDomains.value.length} 待部署`
+        : String(domains.value.length),
     },
     {
       label: t('nav.settings'),
@@ -284,6 +306,52 @@ const selectedDomainModel = computed({
             :label="t('auth.goSettings')"
             color="neutral"
             variant="ghost"
+            size="xs"
+          />
+        </div>
+      </div>
+
+      <div
+        v-if="showUnpublishedBanner"
+        class="flex flex-wrap items-center justify-between gap-3 border-b border-primary/25 bg-primary/8 px-4 py-2 text-xs"
+      >
+        <div class="flex items-center gap-2 text-highlighted">
+          <UIcon name="i-lucide-rocket" class="size-4 shrink-0 text-primary" />
+          <span v-if="activeDomainItem?.hasUnpublishedChanges">
+            <code class="font-mono font-semibold">{{ activeDomainItem.domain }}</code>
+            有未发布的配置变更（Rev #{{ activeDomainItem.meta.revision }}，线上 #{{ activeDomainItem.meta.lastPublishedRevision }}）<template v-if="otherUnpublishedCount > 0">，另有 {{ otherUnpublishedCount }} 个域名待部署</template>，需推送部署后才会在线上生效。
+          </span>
+          <span v-else>
+            有 {{ unpublishedDomains.length }} 个域名存在未发布变更（<code class="font-mono font-semibold">{{ unpublishedDomains.map(d => d.domain).join(', ') }}</code>），需推送部署后才会在线上生效。
+          </span>
+        </div>
+        <div class="flex items-center gap-2">
+          <UButton
+            v-if="activeDomainItem?.hasUnpublishedChanges && canPublishActiveDomain"
+            :label="hasDirectDeploy ? `立即一键部署 ${activeDomainItem.domain}` : `触发发布 ${activeDomainItem.domain}`"
+            icon="i-lucide-rocket"
+            color="primary"
+            size="xs"
+            :loading="publishing"
+            @click="publishActiveDomain"
+          />
+          <UButton
+            v-if="publishableUnpublishedCount > 1 || (!activeDomainItem?.hasUnpublishedChanges && publishableUnpublishedCount > 0)"
+            :label="publishableUnpublishedCount > 1 ? `一键部署全部 (${publishableUnpublishedCount})` : (hasDirectDeploy ? '立即一键部署' : '立即触发发布')"
+            icon="i-lucide-upload-cloud"
+            :color="activeDomainItem?.hasUnpublishedChanges ? 'neutral' : 'primary'"
+            :variant="activeDomainItem?.hasUnpublishedChanges ? 'outline' : 'solid'"
+            size="xs"
+            :loading="publishing"
+            @click="publishAllUnpublishedDomains"
+          />
+          <UButton
+            v-if="publishableUnpublishedCount === 0"
+            to="/admin/settings"
+            label="前往配置一键部署 Token"
+            icon="i-lucide-settings"
+            color="primary"
+            variant="soft"
             size="xs"
           />
         </div>

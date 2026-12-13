@@ -869,23 +869,45 @@ export class D1ConfigStore {
       mcpTokenPreview: existing.mcpTokenPreview ?? '',
     }
     const configJson = JSON.stringify(merged)
-
-    await this.db
-      .prepare(`
-        INSERT INTO system_settings (id, config_json, updated_at, updated_by)
-        VALUES (1, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          config_json = excluded.config_json,
-          updated_at = excluded.updated_at,
-          updated_by = excluded.updated_by
-      `)
-      .bind(configJson, now, actor)
-      .run()
-
-    return parseSystemSettingsJson(configJson, {
+    const nextRecord = parseSystemSettingsJson(configJson, {
       updatedAt: now,
       updatedBy: actor,
     })
+
+    const publishDefaultsChanged = existing.defaultRedirectStatus !== nextRecord.defaultRedirectStatus
+      || existing.defaultCacheMaxAgeSeconds !== nextRecord.defaultCacheMaxAgeSeconds
+      || JSON.stringify(existing.defaultAnalytics) !== JSON.stringify(nextRecord.defaultAnalytics)
+
+    const statements = [
+      this.db
+        .prepare(`
+          INSERT INTO system_settings (id, config_json, updated_at, updated_by)
+          VALUES (1, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            config_json = excluded.config_json,
+            updated_at = excluded.updated_at,
+            updated_by = excluded.updated_by
+        `)
+        .bind(configJson, now, actor),
+    ]
+
+    if (publishDefaultsChanged) {
+      statements.push(
+        this.db
+          .prepare(`
+            UPDATE domains SET
+              revision = revision + 1,
+              last_modified_at = ?,
+              last_modified_by = ?,
+              updated_at = ?
+          `)
+          .bind(now, actor, now),
+      )
+    }
+
+    await this.db.batch(statements)
+
+    return nextRecord
   }
 
   async setMcpToken(hash: string, preview: string, actor: string): Promise<SystemSettingsRecord> {
