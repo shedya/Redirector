@@ -105,6 +105,19 @@ export const BRAND_LOGO_LIBRARY: BrandLogoEntry[] = [
     },
   },
   {
+    id: 'amazon-music',
+    label: 'Amazon Music',
+    category: 'music',
+    defaultActionText: '播放',
+    defaultUrl: 'https://music.amazon.com',
+    fallbackIcon: 'i-simple-icons-amazonmusic',
+    renderSvg: (isDark) => {
+      const ink = isDark ? '#ffffff' : '#0f172a'
+      const accent = '#00A8E1'
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 166 32" height="28" role="img" aria-label="Amazon Music"><rect x="0" y="3" width="26" height="26" rx="6.5" fill="${accent}"/><path d="M6.5 17.2c4.2 2.8 8.8 2.8 13 0" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M17.2 15.6l2.8 1.2-.8 2.9" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><text x="34" y="21.5" fill="${ink}" font-family='${SANS_FONT}' font-size="16" font-weight="700" letter-spacing="-0.3">amazon <tspan fill="${accent}" font-weight="600">music</tspan></text></svg>`
+    },
+  },
+  {
     id: 'deezer',
     label: 'Deezer',
     category: 'music',
